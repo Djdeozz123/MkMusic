@@ -30,16 +30,17 @@ object Dialogs {
     }
 
     private fun showEqualizerInternal(context: Context) {
-        val service = PlaybackService.instance
-        if (service == null || service.player.audioSessionId == 0) {
-            Toast.makeText(context, "Reproduce una canción primero para usar el ecualizador", Toast.LENGTH_LONG).show()
-            return
+        // El EQ DSP se puede ajustar aunque no suene nada: los ajustes se
+        // guardan y se aplican al reproducir. Los efectos del sistema
+        // (bajos/envolvente) se conectan si ya hay sesión de audio.
+        EqManager.load(context)
+        PlaybackService.instance?.let { service ->
+            try { EqManager.attach(context, service.player.audioSessionId) } catch (e: Throwable) { }
         }
-        EqManager.attach(context, service.player.audioSessionId)
         val route = EqManager.routeLabel(EqManager.routeKey(context))
         val density = context.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
-        val accent = ContextCompat.getColor(context, R.color.accent_default)
+        val accent = UiTheme.primary(context)
         val secondary = ContextCompat.getColor(context, R.color.text_secondary)
 
         fun styleSeek(seek: SeekBar) {
@@ -63,63 +64,112 @@ object Dialogs {
             setTextColor(secondary)
         })
 
-        // ----- Preajustes como chips, visibles sin abrir otro diálogo -----
+        val eqSwitch = Switch(context).apply {
+            text = "Ecualizador"
+            textSize = 16f
+            isChecked = EqManager.isEnabled()
+            setPadding(0, dp(10), 0, 0)
+        }
+        container.addView(eqSwitch)
+
+        // ----- Preajustes clásicos -----
         container.addView(sectionTitle("Preajustes"))
         val presetRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val presetScroll = HorizontalScrollView(context).apply {
+        container.addView(HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             addView(presetRow)
+        })
+
+        // ----- Número de bandas: 5, 10, 15 o 30 -----
+        container.addView(sectionTitle("Número de bandas"))
+        val bandCountRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        container.addView(bandCountRow)
+        val bandCountButtons = mutableMapOf<Int, Button>()
+
+        // ----- Bandas (se reconstruyen al cambiar el conteo) -----
+        container.addView(sectionTitle("Bandas (graves → agudos)"))
+        val bandsContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
         }
-        container.addView(presetScroll)
+        container.addView(bandsContainer)
 
-        // ----- Bandas libres con su frecuencia real y valor en dB -----
-        container.addView(sectionTitle("Bandas"))
-        val sliders = mutableListOf<SeekBar>()
-        val valueLabels = mutableListOf<TextView>()
-        val (minMb, maxMb) = EqManager.bandRange()
-        val range = (maxMb - minMb).coerceAtLeast(1)
+        fun dbLabel(gainDb: Float): String = String.format("%+.1f dB", gainDb)
 
-        fun dbLabel(levelMb: Int): String =
-            String.format("%+.1f dB", levelMb / 100f)
+        lateinit var refreshEffects: () -> Unit
 
-        for (band in 0 until EqManager.bandCount()) {
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            row.addView(TextView(context).apply {
-                text = EqManager.bandFreqLabel(band)
-                textSize = 13f
-                setTextColor(secondary)
-                layoutParams = LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.WRAP_CONTENT)
-            })
-            val value = TextView(context).apply {
-                text = dbLabel(EqManager.getBandLevel(band))
-                textSize = 12f
-                gravity = Gravity.END
-                layoutParams = LinearLayout.LayoutParams(dp(58), LinearLayout.LayoutParams.WRAP_CONTENT)
-            }
-            val seek = SeekBar(context).apply {
-                max = range
-                progress = EqManager.getBandLevel(band) - minMb
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                styleSeek(this)
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                        val level = progress + minMb
-                        value.text = dbLabel(level)
-                        // Respuesta inmediata: el cambio se escucha al mover.
-                        if (fromUser) EqManager.setBandLevel(context, band, level)
-                    }
-                    override fun onStartTrackingTouch(sb: SeekBar?) {}
-                    override fun onStopTrackingTouch(sb: SeekBar?) {}
+        fun rebuildBands() {
+            bandsContainer.removeAllViews()
+            val freqs = EqManager.frequencies()
+            val gains = EqManager.gains()
+            val compact = freqs.size > 10
+            for (band in freqs.indices) {
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                row.addView(TextView(context).apply {
+                    text = EqDsp.freqLabel(freqs[band])
+                    textSize = if (compact) 11f else 13f
+                    setTextColor(secondary)
+                    layoutParams = LinearLayout.LayoutParams(
+                        dp(if (compact) 56 else 64), LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
                 })
+                val value = TextView(context).apply {
+                    text = dbLabel(gains[band])
+                    textSize = 12f
+                    gravity = Gravity.END
+                    layoutParams = LinearLayout.LayoutParams(dp(58), LinearLayout.LayoutParams.WRAP_CONTENT)
+                }
+                val seek = SeekBar(context).apply {
+                    // -12.0 a +12.0 dB en pasos de 0.1, respuesta inmediata.
+                    max = 240
+                    progress = ((gains[band] + EqDsp.MAX_GAIN_DB) * 10).toInt().coerceIn(0, 240)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    styleSeek(this)
+                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                            val gain = progress / 10f - EqDsp.MAX_GAIN_DB
+                            value.text = dbLabel(gain)
+                            if (fromUser) EqManager.setGain(context, band, gain)
+                        }
+                        override fun onStartTrackingTouch(sb: SeekBar?) {}
+                        override fun onStopTrackingTouch(sb: SeekBar?) {}
+                    })
+                }
+                row.addView(seek)
+                row.addView(value)
+                bandsContainer.addView(row)
             }
-            sliders.add(seek)
-            valueLabels.add(value)
-            row.addView(seek)
-            row.addView(value)
-            container.addView(row)
+            for ((count, btn) in bandCountButtons) {
+                val active = count == EqManager.bandCount()
+                btn.background = if (active) UiTheme.gradient(context, 999f)
+                    else ContextCompat.getDrawable(context, R.drawable.bg_chip)
+                btn.setTextColor(
+                    if (active) android.graphics.Color.WHITE
+                    else ContextCompat.getColor(context, R.color.text_primary)
+                )
+            }
+        }
+
+        for (count in EqDsp.BAND_COUNTS) {
+            val btn = Button(context).apply {
+                text = "$count bandas"
+                isAllCaps = false
+                textSize = 13f
+                minWidth = 0
+                setPadding(dp(14), dp(6), dp(14), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) }
+                setOnClickListener {
+                    EqManager.setBandCount(context, count)
+                    rebuildBands()
+                }
+            }
+            bandCountButtons[count] = btn
+            bandCountRow.addView(btn)
         }
 
         // ----- Efectos con intensidad real -----
@@ -180,10 +230,8 @@ object Dialogs {
             switch.setOnCheckedChangeListener { _, checked ->
                 seek.isEnabled = checked
                 if (checked && seek.progress == 0) {
-                    // Encender = intensidad notoria por defecto.
-                    val def = defaultStrength
-                    seek.progress = def
-                    onStrength(def)
+                    seek.progress = defaultStrength
+                    onStrength(defaultStrength)
                 } else if (!checked) {
                     onStrength(0)
                 }
@@ -205,17 +253,18 @@ object Dialogs {
             EqManager.getVirtualizerStrength(), 750
         ) { EqManager.setVirtualizerStrength(context, it) }
 
-        fun refreshAll() {
-            for (i in sliders.indices) {
-                sliders[i].progress = EqManager.getBandLevel(i) - minMb
-                valueLabels[i].text = dbLabel(EqManager.getBandLevel(i))
-            }
+        refreshEffects = {
             bassSeek.progress = EqManager.getBassStrength()
             bassSeek.isEnabled = EqManager.getBassStrength() > 0
             bassSwitch.isChecked = EqManager.getBassStrength() > 0
             virtSeek.progress = EqManager.getVirtualizerStrength()
             virtSeek.isEnabled = EqManager.getVirtualizerStrength() > 0
             virtSwitch.isChecked = EqManager.getVirtualizerStrength() > 0
+            eqSwitch.isChecked = EqManager.isEnabled()
+        }
+
+        eqSwitch.setOnCheckedChangeListener { _, checked ->
+            EqManager.setEnabled(context, checked)
         }
 
         for (name in EqManager.presets.keys) {
@@ -233,12 +282,14 @@ object Dialogs {
                 setTextColor(ContextCompat.getColor(context, R.color.text_primary))
                 setOnClickListener {
                     EqManager.applyPreset(context, name)
-                    refreshAll()
+                    rebuildBands()
+                    refreshEffects()
                     Toast.makeText(context, "Preajuste: $name", Toast.LENGTH_SHORT).show()
                 }
             })
         }
 
+        rebuildBands()
         val scroll = ScrollView(context).apply { addView(container) }
         AlertDialog.Builder(context)
             .setTitle("Ecualizador")

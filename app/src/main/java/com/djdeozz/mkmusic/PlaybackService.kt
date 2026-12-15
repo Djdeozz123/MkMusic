@@ -19,9 +19,15 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ShuffleOrder
-import androidx.media3.session.DefaultMediaNotificationProvider
+import android.widget.RemoteViews
+import androidx.core.app.NotificationCompat
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.common.collect.ImmutableList
 
 class PlaybackService : MediaSessionService() {
 
@@ -31,6 +37,11 @@ class PlaybackService : MediaSessionService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var tickCount = 0
+    private var lastRoute: String? = null
+    private var lastNotifSignature: String? = null
+    private var notifCoverSongId: Long = Long.MIN_VALUE
+    private var notifCoverBitmap: android.graphics.Bitmap? = null
+    private val eqProcessor = EqAudioProcessor()
 
     var sleepAtEndOfSong = false
         private set
@@ -60,6 +71,18 @@ class PlaybackService : MediaSessionService() {
                     }
                     tickCount++
                     if (tickCount % 20 == 0) saveCurrentQueue() // cada ~10 s
+                    if (tickCount % 10 == 0) {
+                        // Si cambió la salida (altavoz/audífonos/Bluetooth),
+                        // cargar el EQ guardado para esa salida.
+                        val route = EqManager.routeKey(this@PlaybackService)
+                        if (lastRoute != null && route != lastRoute) {
+                            EqManager.onRouteChanged(this@PlaybackService)
+                        }
+                        lastRoute = route
+                    }
+                    // La notificación se refresca solo si cambió algo visible
+                    // (canción, play/pausa, favorito, próximas, ajustes).
+                    refreshNotificationIfChanged()
                 }
             } catch (e: Exception) {
                 // Nunca tumbar el servicio por el tick.
@@ -80,13 +103,34 @@ class PlaybackService : MediaSessionService() {
         // notificación simple; Media3 la reemplaza después con la suya
         // (mismo id 1001 que usa DefaultMediaNotificationProvider).
         startForegroundNow()
+        // EQ DSP: cargar ajustes guardados (bandas/presets por salida) para
+        // que el procesador ya suene como el usuario lo dejó.
+        try { EqManager.load(this) } catch (e: Throwable) { }
+        lastRoute = try { EqManager.routeKey(this) } catch (e: Throwable) { null }
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
+        val prefs = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        // Renderers con el EQ DSP propio insertado en la cadena de audio.
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(eqProcessor))
+                    .build()
+            }
+        }
         player = ExoPlayer.Builder(this)
+            .setRenderersFactory(renderersFactory)
             .setAudioAttributes(audioAttributes, true) // maneja el foco de audio
-            .setHandleAudioBecomingNoisy(true) // pausa al desconectar audífonos
+            // Pausa al desconectar audífonos (configurable en Ajustes).
+            .setHandleAudioBecomingNoisy(prefs.getBoolean(Prefs.PAUSE_NOISY, true))
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.addListener(object : Player.Listener {
@@ -136,7 +180,25 @@ class PlaybackService : MediaSessionService() {
             null
         }
         try {
-            setMediaNotificationProvider(DefaultMediaNotificationProvider(this))
+            // Notificación completa propia (1.4): favorito, anterior,
+            // atrasar/adelantar X segundos, pausa, siguiente, cerrar y
+            // próximas canciones, como pidió Luis.
+            setMediaNotificationProvider(object : MediaNotification.Provider {
+                override fun createNotification(
+                    mediaSession: MediaSession,
+                    customLayout: ImmutableList<androidx.media3.session.CommandButton>,
+                    actionFactory: MediaNotification.ActionFactory,
+                    onNotificationChangedCallback: MediaNotification.Provider.Callback
+                ): MediaNotification {
+                    return MediaNotification(NOTIFICATION_ID, buildNotification())
+                }
+
+                override fun handleCustomCommand(
+                    mediaSession: MediaSession,
+                    action: String,
+                    extras: Bundle
+                ): Boolean = false
+            })
         } catch (e: Exception) {
             // Sin notificación personalizada el servicio sigue funcionando.
         }
@@ -150,6 +212,10 @@ class PlaybackService : MediaSessionService() {
             ACTION_TOGGLE -> toggle()
             ACTION_NEXT -> next()
             ACTION_PREV -> prev()
+            ACTION_FAVORITE -> toggleFavorite()
+            ACTION_REWIND -> seekBy(-Prefs.seekSeconds(this) * 1000L)
+            ACTION_FORWARD -> seekBy(Prefs.seekSeconds(this) * 1000L)
+            ACTION_CLOSE -> closePlayback()
             else -> return super.onStartCommand(intent, flags, startId)
         }
         return START_STICKY
@@ -194,6 +260,12 @@ class PlaybackService : MediaSessionService() {
             try { player.shuffleModeEnabled = shuffleEnabled } catch (e: Throwable) { }
         }
         player.prepare()
+        // Velocidad por defecto de Ajustes (1.0 = normal).
+        try {
+            val speed = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+                .getFloat(Prefs.DEFAULT_SPEED, 1f)
+            if (speed in 0.5f..2f) player.playbackParameters = PlaybackParameters(speed, 1.0f)
+        } catch (e: Throwable) { }
         player.playWhenReady = autoplay
         if (autoplay) {
             try { Db(this).recordPlay(queue[safeIndex].id) } catch (e: Exception) { }
@@ -450,42 +522,276 @@ class PlaybackService : MediaSessionService() {
             .build()
     }
 
-    private fun startForegroundNow() {
+
+    // ---------- Notificación completa (1.4) ----------
+    /** Adelanta/atrasa la canción actual (botones de triangulitos). */
+    fun seekBy(deltaMs: Long) {
+        if (!::player.isInitialized) return
         try {
-            val channelId = "mkmusic_playback"
-            if (Build.VERSION.SDK_INT >= 26) {
+            val dur = player.duration
+            var target = player.currentPosition + deltaMs
+            if (target < 0) target = 0
+            if (dur > 0 && target > dur) target = dur
+            player.seekTo(target)
+        } catch (e: Throwable) { }
+    }
+
+    /** Favorito desde la notificación: se refleja en la app al instante. */
+    fun toggleFavorite() {
+        try {
+            val song = currentSong() ?: return
+            val db = Db(this)
+            db.setFavorite(song.id, !db.isFavorite(song.id))
+            favoriteVersion++
+            lastNotifSignature = null
+            refreshNotificationIfChanged()
+        } catch (e: Throwable) { }
+    }
+
+    fun isCurrentFavorite(): Boolean = try {
+        val song = currentSong()
+        song != null && Db(this).isFavorite(song.id)
+    } catch (e: Throwable) { false }
+
+    /** Botón X de la notificación: pausa, quita la notificación y cierra. */
+    fun closePlayback() {
+        try {
+            saveCurrentQueue()
+            if (::player.isInitialized) player.pause()
+            lastNotifSignature = null
+            if (Build.VERSION.SDK_INT >= 24) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION") stopForeground(true)
+            }
+            val nm = getSystemService(NotificationManager::class.java)
+            nm?.cancel(NOTIFICATION_ID)
+        } catch (e: Throwable) { }
+        stopSelf()
+    }
+
+    private fun notifSignature(): String {
+        val song = currentSong()
+        val nextIds = try {
+            queueOrderIndices().drop(1).take(2)
+                .mapNotNull { queue.getOrNull(it)?.id }.joinToString(",")
+        } catch (e: Throwable) { "" }
+        val showNext = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+            .getBoolean(Prefs.SHOW_NEXT_NOTIF, true)
+        return listOf(
+            song?.id ?: -1L,
+            ::player.isInitialized && player.isPlaying,
+            favoriteVersion,
+            nextIds,
+            Prefs.seekSeconds(this),
+            showNext,
+            notifCoverSongId == (song?.id ?: -2L)
+        ).joinToString("|")
+    }
+
+    private fun refreshNotificationIfChanged() {
+        try {
+            if (currentSong() == null) return
+            val signature = notifSignature()
+            if (signature == lastNotifSignature) return
+            lastNotifSignature = signature
+            val nm = getSystemService(NotificationManager::class.java) ?: return
+            nm.notify(NOTIFICATION_ID, buildNotification())
+        } catch (e: Throwable) {
+            // La notificación jamás debe tumbar la reproducción.
+        }
+    }
+
+    private fun servicePendingIntent(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(this, PlaybackService::class.java).setAction(action)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return if (Build.VERSION.SDK_INT >= 26) {
+            PendingIntent.getForegroundService(this, requestCode, intent, flags)
+        } else {
+            PendingIntent.getService(this, requestCode, intent, flags)
+        }
+    }
+
+    /**
+     * Notificación estilo Musicolet que pidió Luis: portada reducida (nunca
+     * a tamaño completo, para no saturar la memoria del A10), título,
+     * artista, álbum, favorito, anterior, atrasar/adelantar los segundos
+     * configurados en Ajustes, pausa/play, siguiente, cerrar, y abajo las
+     * próximas 2 canciones de la cola real.
+     */
+    fun buildNotification(): Notification {
+        ensureChannel()
+        val song = currentSong()
+        val playing = ::player.isInitialized && player.isPlaying
+        val fav = isCurrentFavorite()
+        val seekSec = Prefs.seekSeconds(this)
+        val showNext = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+            .getBoolean(Prefs.SHOW_NEXT_NOTIF, true)
+        val nextSongs = try {
+            queueOrderIndices().drop(1).take(2).mapNotNull { queue.getOrNull(it) }
+        } catch (e: Throwable) { emptyList() }
+
+        // Portada de ESTA canción, reducida; si aún no está, se pide en
+        // segundo plano y la notificación se refresca al llegar.
+        var cover: android.graphics.Bitmap? = null
+        if (song != null) {
+            if (notifCoverSongId == song.id) {
+                cover = notifCoverBitmap
+            } else {
+                val songId = song.id
+                CoverLoader.loadBitmap(song, 256, this) { bmp ->
+                    if (currentSong()?.id == songId) {
+                        notifCoverSongId = songId
+                        notifCoverBitmap = bmp
+                        lastNotifSignature = null
+                        refreshNotificationIfChanged()
+                    }
+                }
+            }
+        }
+
+        fun fillViews(views: RemoteViews, expanded: Boolean) {
+            views.setTextViewText(R.id.notifTitle, song?.title ?: "MkMusic")
+            views.setTextViewText(R.id.notifArtist, song?.artist ?: "Reproduciendo música")
+            if (expanded) {
+                views.setTextViewText(R.id.notifAlbum, song?.album ?: "")
+                val showSection = showNext && nextSongs.isNotEmpty()
+                views.setViewVisibility(
+                    R.id.notifNextSection,
+                    if (showSection) android.view.View.VISIBLE else android.view.View.GONE
+                )
+                if (showSection) {
+                    views.setTextViewText(
+                        R.id.notifNext1,
+                        nextSongs.getOrNull(0)?.let { "${it.title} - ${it.artist}" } ?: ""
+                    )
+                    views.setTextViewText(
+                        R.id.notifNext2,
+                        nextSongs.getOrNull(1)?.let { "${it.title} - ${it.artist}" } ?: ""
+                    )
+                    views.setViewVisibility(
+                        R.id.notifNext2,
+                        if (nextSongs.size > 1) android.view.View.VISIBLE else android.view.View.GONE
+                    )
+                }
+                views.setOnClickPendingIntent(
+                    R.id.notifRewind, servicePendingIntent(ACTION_REWIND, 13)
+                )
+                views.setOnClickPendingIntent(
+                    R.id.notifForward, servicePendingIntent(ACTION_FORWARD, 14)
+                )
+                views.setContentDescription(R.id.notifRewind, "Atrasar $seekSec segundos")
+                views.setContentDescription(R.id.notifForward, "Adelantar $seekSec segundos")
+            }
+            if (cover != null) {
+                views.setImageViewBitmap(R.id.notifCover, cover)
+            } else {
+                views.setImageViewResource(R.id.notifCover, R.drawable.cover_placeholder)
+            }
+            views.setImageViewResource(
+                R.id.notifFav,
+                if (fav) R.drawable.ic_favorite else R.drawable.ic_favorite_border
+            )
+            views.setImageViewResource(
+                R.id.notifPlay,
+                if (playing) R.drawable.ic_pause else R.drawable.ic_play
+            )
+            views.setOnClickPendingIntent(R.id.notifFav, servicePendingIntent(ACTION_FAVORITE, 10))
+            views.setOnClickPendingIntent(R.id.notifPrev, servicePendingIntent(ACTION_PREV, 11))
+            views.setOnClickPendingIntent(R.id.notifPlay, servicePendingIntent(ACTION_TOGGLE, 12))
+            views.setOnClickPendingIntent(R.id.notifNext, servicePendingIntent(ACTION_NEXT, 15))
+            views.setOnClickPendingIntent(R.id.notifClose, servicePendingIntent(ACTION_CLOSE, 16))
+        }
+
+        val collapsed = RemoteViews(packageName, R.layout.notification_collapsed)
+        fillViews(collapsed, expanded = false)
+        val expanded = RemoteViews(packageName, R.layout.notification_expanded)
+        fillViews(expanded, expanded = true)
+
+        val openIntent = PendingIntent.getActivity(
+            this, 0, Intent(this, PlayerActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_note)
+            .setContentTitle(song?.title ?: "MkMusic")
+            .setContentText(song?.artist ?: "Reproduciendo música")
+            .setContentIntent(openIntent)
+            .setCustomContentView(collapsed)
+            .setCustomBigContentView(expanded)
+            .setOngoing(playing)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+        if (cover != null) builder.setLargeIcon(cover)
+        // Acciones también como acciones de notificación (pantalla de
+        // bloqueo / superficies que no muestran la vista personalizada).
+        builder.addAction(R.drawable.ic_favorite_border, "Favorito", servicePendingIntent(ACTION_FAVORITE, 10))
+        builder.addAction(R.drawable.ic_prev, "Anterior", servicePendingIntent(ACTION_PREV, 11))
+        builder.addAction(R.drawable.ic_rewind, "Atrasar $seekSec s", servicePendingIntent(ACTION_REWIND, 13))
+        builder.addAction(
+            if (playing) R.drawable.ic_pause else R.drawable.ic_play,
+            if (playing) "Pausa" else "Reproducir",
+            servicePendingIntent(ACTION_TOGGLE, 12)
+        )
+        builder.addAction(R.drawable.ic_forward, "Adelantar $seekSec s", servicePendingIntent(ACTION_FORWARD, 14))
+        builder.addAction(R.drawable.ic_next, "Siguiente", servicePendingIntent(ACTION_NEXT, 15))
+        builder.addAction(R.drawable.ic_close, "Cerrar", servicePendingIntent(ACTION_CLOSE, 16))
+        try {
+            val style = androidx.media.app.NotificationCompat.MediaStyle()
+                .setShowActionsInCompactView(1, 3, 5)
+            mediaSession?.let { style.setMediaSession(it.sessionCompatToken) }
+            builder.setStyle(style)
+        } catch (e: Throwable) { }
+        return builder.build()
+    }
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
                 val nm = getSystemService(NotificationManager::class.java)
-                if (nm.getNotificationChannel(channelId) == null) {
+                if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
                     nm.createNotificationChannel(
                         NotificationChannel(
-                            channelId, "Reproducción", NotificationManager.IMPORTANCE_LOW
+                            CHANNEL_ID, "Reproducción", NotificationManager.IMPORTANCE_LOW
                         ).apply { setShowBadge(false) }
                     )
                 }
+            } catch (e: Throwable) { }
+        }
+    }
+
+    private fun startForegroundNow() {
+        try {
+            ensureChannel()
+            // Notificación inmediata (la completa si ya hay canción; si no,
+            // la misma vista con textos genéricos) para cumplir el plazo
+            // de Android de llamar startForeground() en ~5 segundos.
+            val notification = buildNotification()
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
             }
-            val openIntent = PendingIntent.getActivity(
-                this, 0, Intent(this, MainActivity::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val notification: Notification =
-                if (Build.VERSION.SDK_INT >= 26) {
-                    Notification.Builder(this, channelId)
-                } else {
-                    @Suppress("DEPRECATION") Notification.Builder(this)
-                }.setContentTitle("MkMusic")
+        } catch (e: Throwable) {
+            // Si el sistema rechaza el primer plano, que al menos no tumbe
+            // la app en este punto; Media3 intentará con su notificación.
+            try {
+                val openIntent = PendingIntent.getActivity(
+                    this, 0, Intent(this, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val fallback = NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setContentTitle("MkMusic")
                     .setContentText("Reproduciendo música")
                     .setSmallIcon(R.drawable.ic_note)
                     .setContentIntent(openIntent)
                     .setOngoing(true)
                     .build()
-            if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(1001, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-            } else {
-                startForeground(1001, notification)
-            }
-        } catch (e: Throwable) {
-            // Si el sistema rechaza el primer plano, que al menos no tumbe
-            // la app en este punto; Media3 intentará con su notificación.
+                startForeground(NOTIFICATION_ID, fallback)
+            } catch (ignored: Throwable) { }
         }
     }
 
@@ -494,6 +800,16 @@ class PlaybackService : MediaSessionService() {
         const val ACTION_TOGGLE = "com.djdeozz.mkmusic.TOGGLE"
         const val ACTION_NEXT = "com.djdeozz.mkmusic.NEXT"
         const val ACTION_PREV = "com.djdeozz.mkmusic.PREV"
+        const val ACTION_FAVORITE = "com.djdeozz.mkmusic.FAVORITE"
+        const val ACTION_REWIND = "com.djdeozz.mkmusic.REWIND"
+        const val ACTION_FORWARD = "com.djdeozz.mkmusic.FORWARD"
+        const val ACTION_CLOSE = "com.djdeozz.mkmusic.CLOSE"
+        const val NOTIFICATION_ID = 1001
+        const val CHANNEL_ID = "mkmusic_playback"
+
+        /** Sube cada vez que cambia un favorito (notificación o app). */
+        @Volatile
+        var favoriteVersion: Int = 0
 
         @Volatile
         var instance: PlaybackService? = null

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Ajustes 1.4: secciones resaltadas en tarjetas, opciones útiles de
+     verdad (color de toda la interfaz, segundos de adelanto/atraso,
+     bandas del EQ, velocidad por defecto, notificación, biblioteca). -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@color/app_bg">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -12,83 +16,250 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
             android:text="@string/ajustes"
-            android:textSize="22sp"
+            android:textColor="@color/text_primary"
+            android:textSize="26sp"
             android:textStyle="bold" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="Tema"
-            android:textStyle="bold" />
-
-        <RadioGroup
-            android:id="@+id/rgTheme"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <RadioButton android:id="@+id/rbSystem" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Sistema" />
-            <RadioButton android:id="@+id/rbLight" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Claro" />
-            <RadioButton android:id="@+id/rbDark" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Oscuro" />
-        </RadioGroup>
-
-        <TextView
+        <!-- Apariencia -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="Color de acento"
-            android:textStyle="bold" />
+            android:background="@drawable/bg_section_card"
+            android:orientation="vertical"
+            android:padding="18dp">
 
-        <Spinner
-            android:id="@+id/spAccent"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:text="Apariencia"
+                android:textColor="@color/text_primary"
+                android:textSize="17sp"
+                android:textStyle="bold" />
 
-        <Switch
-            android:id="@+id/swKeepScreen"
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="Tema"
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
+
+            <RadioGroup
+                android:id="@+id/rgTheme"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <RadioButton android:id="@+id/rbSystem" android:layout_width="wrap_content" android:layout_height="48dp" android:text="Sistema" />
+                <RadioButton android:id="@+id/rbLight" android:layout_width="wrap_content" android:layout_height="48dp" android:text="Claro" />
+                <RadioButton android:id="@+id/rbDark" android:layout_width="wrap_content" android:layout_height="48dp" android:text="Oscuro" />
+            </RadioGroup>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Color de la interfaz"
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Se aplica a todo: encabezado, pestañas, botones, resaltados, mini-reproductor y reproductor."
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:id="@+id/paletteContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical" />
+        </LinearLayout>
+
+        <!-- Reproducción -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="Mantener pantalla encendida en el reproductor" />
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_section_card"
+            android:orientation="vertical"
+            android:padding="18dp">
 
-        <Switch
-            android:id="@+id/swResume"
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:text="Reproducción"
+                android:textColor="@color/text_primary"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="Adelantar / atrasar (botones de triangulitos)"
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
+
+            <Spinner
+                android:id="@+id/spSeekSeconds"
+                android:layout_width="match_parent"
+                android:layout_height="52dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Velocidad por defecto"
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
+
+            <Spinner
+                android:id="@+id/spDefaultSpeed"
+                android:layout_width="match_parent"
+                android:layout_height="52dp" />
+
+            <Switch
+                android:id="@+id/swPauseNoisy"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:text="Pausar al desconectar los audífonos" />
+
+            <Switch
+                android:id="@+id/swShowNext"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:text="Mostrar próximas canciones en la notificación" />
+
+            <Switch
+                android:id="@+id/swOpenPlayer"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:text="Abrir el reproductor al tocar una canción" />
+
+            <Switch
+                android:id="@+id/swKeepScreen"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:text="Mantener pantalla encendida en el reproductor" />
+
+            <Switch
+                android:id="@+id/swResume"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:text="Reanudar la última cola al abrir" />
+        </LinearLayout>
+
+        <!-- Sonido -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Reanudar la última cola al abrir" />
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_section_card"
+            android:orientation="vertical"
+            android:padding="18dp">
 
-        <Switch
-            android:id="@+id/swHideShort"
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:text="Sonido"
+                android:textColor="@color/text_primary"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="Bandas del ecualizador"
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
+
+            <Spinner
+                android:id="@+id/spEqBands"
+                android:layout_width="match_parent"
+                android:layout_height="52dp" />
+
+            <Button
+                android:id="@+id/btnOpenEq"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_chip"
+                android:text="Abrir ecualizador"
+                android:textAllCaps="false"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <!-- Biblioteca -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Ocultar audios cortos (menos de 30 segundos)" />
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_section_card"
+            android:orientation="vertical"
+            android:padding="18dp">
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="Duración mínima para mostrar (segundos)"
-            android:textStyle="bold" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:text="Biblioteca"
+                android:textColor="@color/text_primary"
+                android:textSize="17sp"
+                android:textStyle="bold" />
 
-        <EditText
-            android:id="@+id/etMinDuration"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:inputType="number" />
+            <Switch
+                android:id="@+id/swHideShort"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="8dp"
+                android:text="Ocultar audios cortos (menos de 30 segundos)" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Duración mínima para mostrar (segundos)"
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/etMinDuration"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:inputType="number" />
+        </LinearLayout>
 
         <Button
             android:id="@+id/btnSaveSettings"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="Guardar" />
+            android:layout_height="56dp"
+            android:layout_marginTop="18dp"
+            android:text="Guardar ajustes"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="MkMusic es 100% offline: no pide permiso de Internet, no tiene anuncios y tu música nunca sale de tu teléfono." />
+            android:layout_marginTop="18dp"
+            android:layout_marginBottom="8dp"
+            android:gravity="center"
+            android:text="MkMusic 1.4 es 100% offline: no pide permiso de Internet, no tiene anuncios y tu música nunca sale de tu teléfono."
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
     </LinearLayout>
 </ScrollView>

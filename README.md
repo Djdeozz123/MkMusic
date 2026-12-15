@@ -37,9 +37,10 @@ Código, nombre e icono originales. Paquete: `com.djdeozz.mkmusic` · minSdk 26 
 - Exportar cualquier lista/álbum/carpeta como `.m3u`.
 
 **Sonido**
-- Ecualizador con bandas libres (frecuencia real y valor en dB) y preajustes
-  (Bajos potentes, Reguetón/Trap, Electrónica, Fiesta, Rock, Pop, Jazz, Clásica,
-  Voz clara, Agudos, Normal).
+- Ecualizador profesional propio (DSP con filtros biquad): **5, 10, 15 o 30
+  bandas** elegibles, ±12 dB por banda con respuesta inmediata y preamp
+  automático anti-saturación. Preajustes clásicos: Plano, Acústica, Clásica,
+  Dance, Electrónica, Jazz, Pop, Rock, Vocal, Bajos y Agudos.
 - Refuerzo de bajos real y sonido envolvente, cada uno con intensidad 0–100%.
 - **Ajuste separado por salida**: altavoz, audífonos con cable y Bluetooth.
 
@@ -51,8 +52,14 @@ Código, nombre e icono originales. Paquete: `com.djdeozz.mkmusic` · minSdk 26 
   MediaStore, pero Android puede no permitirlo según la carpeta.
 - Exportar/importar respaldo JSON (listas, favoritos, colas, estadísticas).
 - Widget de pantalla de inicio con título, artista y controles.
-- Ajustes: tema claro/oscuro/sistema, color de acento, mantener pantalla encendida,
-  reanudar la última cola al abrir, filtros de duración.
+- Ajustes completos: tema claro/oscuro/sistema, **color de toda la interfaz**
+  (8 paletas combinadas), segundos de adelantar/atrasar (5/10/15/30),
+  velocidad por defecto, pausa al desconectar audífonos, próximas canciones
+  en la notificación, bandas del EQ, mantener pantalla encendida, reanudar
+  la última cola al abrir, filtros de duración.
+- **Notificación completa** estilo Musicolet: portada, favorito, anterior,
+  atrasar/adelantar los segundos configurados, pausa, siguiente, cerrar y
+  las próximas 2 canciones de la cola real.
 
 **Lo que NO trae (a propósito, para seguir offline)**
 - Sin streaming ni descargas de música.

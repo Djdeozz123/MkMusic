@@ -49,22 +49,43 @@ object CoverLoader {
     // completa con fitCenter, sin zoom ni recorte feo.
     private val colorCache = HashMap<String, Int>()
 
-    /** Carátula por álbum (listas). */
-    fun load(imageView: ImageView, albumId: Long, targetPx: Int = THUMB_PX) {
-        if (albumId <= 0) {
-            showPlaceholder(imageView, "none")
-            return
-        }
-        request(imageView, "a$albumId/$targetPx", tintBackground = true) { ctx ->
-            decodeAlbumArt(ctx, albumId, targetPx)
+    // Canciones sin ninguna portada: no reintentar la lectura en cada
+    // reciclaje de fila (eso costaría fluidez en listas largas).
+    private val noArt = HashSet<String>()
+
+    /**
+     * Portada DE ESTA CANCIÓN (listas, mini, reproductor, notificación).
+     *
+     * Corrección 1.4 — thumbnails cruzados: antes las listas pedían la
+     * carátula POR ÁLBUM (clave albumId) y el reproductor prefería el arte
+     * del álbum sobre la imagen incrustada. Muchas canciones descargadas
+     * comparten el mismo "álbum" en MediaStore (sin álbum, "Unknown" o el
+     * mismo nombre), así que todas mostraban el thumbnail de OTRA canción
+     * de ese grupo. Ahora la clave es por canción (id) y se lee PRIMERO la
+     * imagen incrustada en el propio archivo —el thumbnail real de esa
+     * canción— y solo si no tiene se cae al arte del álbum.
+     */
+    fun loadSong(imageView: ImageView, song: Song, targetPx: Int = BIG_PX) {
+        request(imageView, "s${song.id}/$targetPx", tintBackground = true) { ctx ->
+            decodeEmbeddedArt(ctx, song, targetPx)
+                ?: if (song.albumId > 0) decodeAlbumArt(ctx, song.albumId, targetPx) else null
         }
     }
 
-    /** Portada de la canción que suena: arte del álbum o thumbnail incrustado. */
-    fun loadSong(imageView: ImageView, song: Song, targetPx: Int = BIG_PX) {
-        request(imageView, "s${song.id}/$targetPx", tintBackground = true) { ctx ->
-            (if (song.albumId > 0) decodeAlbumArt(ctx, song.albumId, targetPx) else null)
-                ?: decodeEmbeddedArt(ctx, song, targetPx)
+    /** Bitmap de la canción actual para la notificación (miniatura reducida). */
+    fun loadBitmap(song: Song, targetPx: Int, context: Context, onReady: (Bitmap?) -> Unit) {
+        val key = "s${song.id}/$targetPx"
+        cache.get(key)?.let { onReady(it); return }
+        synchronized(noArt) { if (key in noArt) { onReady(null); return } }
+        val appContext = context.applicationContext
+        executor.execute {
+            val bmp = try {
+                decodeEmbeddedArt(appContext, song, targetPx)
+                    ?: if (song.albumId > 0) decodeAlbumArt(appContext, song.albumId, targetPx) else null
+            } catch (e: Throwable) { null }
+            if (bmp != null) cache.put(key, bmp)
+            else { synchronized(noArt) { if (noArt.size > 2000) noArt.clear(); noArt.add(key) } }
+            main.post { onReady(bmp) }
         }
     }
 
@@ -83,6 +104,13 @@ object CoverLoader {
     ) {
         if (imageView.tag == key) return // ya muestra (o ya pidió) esta carátula
         imageView.tag = key
+        synchronized(noArt) {
+            if (key in noArt) {
+                imageView.setBackgroundResource(R.drawable.bg_cover_round)
+                imageView.setImageResource(R.drawable.cover_placeholder)
+                return
+            }
+        }
         cache.get(key)?.let {
             imageView.setImageBitmap(it)
             if (tintBackground) colorCache[key]?.let { c -> imageView.setBackgroundColor(c) }
@@ -108,6 +136,7 @@ object CoverLoader {
                 null
             }
             if (bmp != null) cache.put(key, bmp)
+            else { synchronized(noArt) { if (noArt.size > 2000) noArt.clear(); noArt.add(key) } }
             val avgColor = if (bmp != null && tintBackground) averageColor(bmp) else null
             if (avgColor != null) synchronized(colorCache) {
                 if (colorCache.size > 600) colorCache.clear()
@@ -319,17 +348,21 @@ class SongAdapter(
         holder.artist.text = if (song.album.isEmpty()) song.artist else "${song.artist} • ${song.album}"
         holder.duration.text = formatDuration(song.durationMs)
         holder.playingBar.visibility = if (isCurrent) View.VISIBLE else View.INVISIBLE
-        // Estado activo claro: fondo suave de acento + título en acento.
-        holder.itemView.setBackgroundResource(
-            if (isCurrent) R.drawable.bg_row_playing else R.drawable.bg_row
-        )
-        holder.title.setTextColor(
-            ContextCompat.getColor(
-                holder.itemView.context,
-                if (isCurrent) R.color.accent_default else R.color.text_primary
-            )
-        )
-        CoverLoader.load(holder.cover, song.albumId)
+        // Estado activo con el tema de color elegido: fondo suave de la
+        // paleta, título en color principal y punto en secundario.
+        val ctx = holder.itemView.context
+        if (isCurrent) {
+            holder.itemView.background = UiTheme.softPill(ctx, 14f)
+            holder.title.setTextColor(UiTheme.primary(ctx))
+            holder.playingBar.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(UiTheme.secondary(ctx))
+            }
+        } else {
+            holder.itemView.setBackgroundResource(R.drawable.bg_row)
+            holder.title.setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+        }
+        CoverLoader.loadSong(holder.cover, song, CoverLoader.THUMB_PX)
         holder.itemView.setOnClickListener {
             val pos = holder.bindingAdapterPosition
             if (pos != RecyclerView.NO_POSITION) onClick(song, pos)
@@ -395,8 +428,8 @@ class GroupAdapter(
         holder.title.text = group.title
         holder.sub.text = group.subtitle
         val first = group.songs.firstOrNull()
-        if (first != null && first.albumId > 0) {
-            CoverLoader.load(holder.icon, first.albumId)
+        if (first != null) {
+            CoverLoader.loadSong(holder.icon, first, CoverLoader.THUMB_PX)
         } else {
             holder.icon.tag = "icon${group.iconRes}"
             holder.icon.setBackgroundResource(R.drawable.bg_cover_round)

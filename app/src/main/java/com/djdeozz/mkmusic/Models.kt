@@ -64,6 +64,17 @@ object Prefs {
     const val WIDGET_TITLE = "widget_title"
     const val WIDGET_ARTIST = "widget_artist"
     const val WIDGET_PLAYING = "widget_playing"
+    const val SEEK_SECONDS = "seek_seconds" // adelantar/atrasar en notificación y reproductor
+    const val PAUSE_NOISY = "pause_noisy" // pausa al desconectar audífonos
+    const val DEFAULT_SPEED = "default_speed"
+    const val EQ_BAND_COUNT = "eq_band_count" // 5, 10, 15 o 30
+    const val SHOW_NEXT_NOTIF = "show_next_notif" // próximas canciones en la notificación
+    const val OPEN_PLAYER_ON_TAP = "open_player_on_tap"
+    const val COVER_STYLE = "cover_style" // completa / cuadrada
+
+    fun seekSeconds(context: android.content.Context): Int =
+        context.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE)
+            .getInt(SEEK_SECONDS, 10).takeIf { it in listOf(5, 10, 15, 30) } ?: 10
 }
 
 fun formatDuration(ms: Long): String {

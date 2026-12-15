@@ -9,14 +9,19 @@
     android:background="@color/app_bg"
     android:orientation="vertical">
 
-    <!-- Encabezado -->
+    <!-- Encabezado resaltado en tarjeta con degradado del tema -->
     <LinearLayout
+        android:id="@+id/headerCard"
         android:layout_width="match_parent"
-        android:layout_height="64dp"
+        android:layout_height="76dp"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_header_gradient"
+        android:elevation="4dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="8dp"
-        android:paddingEnd="8dp">
+        android:paddingEnd="12dp">
 
         <ImageButton
             android:id="@+id/btnBack"
@@ -25,6 +30,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Atrás"
             android:src="@drawable/ic_back"
+            android:tint="#FFFFFF"
             android:visibility="gone" />
 
         <LinearLayout
@@ -42,7 +48,7 @@
                 android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
                 android:text="@string/app_name"
-                android:textColor="@color/text_primary"
+                android:textColor="#FFFFFF"
                 android:textSize="26sp"
                 android:textStyle="bold" />
 
@@ -50,7 +56,7 @@
                 android:id="@+id/tvCount"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textColor="@color/text_secondary"
+                android:textColor="#F3E8FF"
                 android:textSize="13sp" />
         </LinearLayout>
 
@@ -58,7 +64,7 @@
             android:id="@+id/btnSort"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
-            android:background="@drawable/bg_chip"
+            android:background="@drawable/bg_shuffle_pill"
             android:minWidth="0dp"
             android:paddingHorizontal="14dp"
             android:text="@string/ordenar"
@@ -71,7 +77,7 @@
             android:layout_width="wrap_content"
             android:layout_height="40dp"
             android:layout_marginStart="8dp"
-            android:background="@drawable/bg_chip"
+            android:background="@drawable/bg_shuffle_pill"
             android:minWidth="0dp"
             android:paddingHorizontal="14dp"
             android:text="@string/colas"
@@ -86,7 +92,7 @@
         android:layout_width="match_parent"
         android:layout_height="48dp"
         android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="12dp"
         android:background="@drawable/bg_search"
         android:drawableStart="@drawable/ic_search"
         android:drawablePadding="10dp"
@@ -265,7 +271,7 @@
     <LinearLayout
         android:id="@+id/miniPlayer"
         android:layout_width="match_parent"
-        android:layout_height="68dp"
+        android:layout_height="74dp"
         android:layout_marginHorizontal="12dp"
         android:layout_marginBottom="12dp"
         android:background="@drawable/bg_mini_card"
@@ -278,8 +284,8 @@
 
         <ImageView
             android:id="@+id/miniCover"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
             android:background="@drawable/bg_cover_round"
             android:clipToOutline="true"
             android:contentDescription="Carátula"
@@ -310,14 +316,14 @@
                 android:layout_marginTop="1dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="@color/text_secondary"
+                android:textColor="#F3E8FF"
                 android:textSize="13sp" />
         </LinearLayout>
 
         <ImageButton
             android:id="@+id/miniPrev"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/anterior"
             android:padding="9dp"
@@ -325,8 +331,8 @@
 
         <ImageButton
             android:id="@+id/miniPlay"
-            android:layout_width="50dp"
-            android:layout_height="50dp"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
             android:background="@drawable/bg_play_circle"
             android:contentDescription="@string/reproducir"
             android:padding="13dp"
@@ -335,8 +341,8 @@
 
         <ImageButton
             android:id="@+id/miniNext"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/siguiente"
             android:padding="9dp"

@@ -53,6 +53,7 @@ class PlayerActivity : AppCompatActivity() {
     private var shownShuffle: Boolean? = null
     private var shownRepeat: Int = -1
     private var shownLyricsLine: Int = Int.MIN_VALUE
+    private var shownFavoriteVersion: Int = -1
     private val handler = Handler(Looper.getMainLooper())
     private var seeking = false
     private var lyricsLines: List<Lyrics.Line> = emptyList()
@@ -127,6 +128,8 @@ class PlayerActivity : AppCompatActivity() {
                 val song = svc()?.currentSong() ?: return@setOnClickListener
                 val fav = !db.isFavorite(song.id)
                 db.setFavorite(song.id, fav)
+                PlaybackService.favoriteVersion++
+                shownFavoriteVersion = PlaybackService.favoriteVersion
                 styleFavorite(fav)
                 Toast.makeText(this, if (fav) "Agregada a Favoritos" else "Quitada de Favoritos", Toast.LENGTH_SHORT).show()
             } catch (e: Throwable) {
@@ -154,6 +157,14 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
         findViewById<ImageButton>(R.id.btnMorePlayer).setOnClickListener { showMoreOptions() }
+        // Triangulitos: atrasar/adelantar los segundos de Ajustes.
+        findViewById<ImageButton>(R.id.btnRewind).setOnClickListener {
+            svc()?.seekBy(-Prefs.seekSeconds(this) * 1000L)
+        }
+        findViewById<ImageButton>(R.id.btnForward).setOnClickListener {
+            svc()?.seekBy(Prefs.seekSeconds(this) * 1000L)
+        }
+        applyThemeColors()
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -173,13 +184,9 @@ class PlayerActivity : AppCompatActivity() {
     /** Aleatorio/repetir encendidos: círculo suave + icono en acento. */
     private fun styleToggle(button: ImageButton, active: Boolean) {
         try {
-            button.setBackgroundResource(
-                if (active) R.drawable.bg_control_active
-                else android.R.color.transparent
-            )
-            val color = ContextCompat.getColor(
-                this, if (active) R.color.accent_default else R.color.text_secondary
-            )
+            button.background = if (active) UiTheme.softCircle(this) else null
+            val color = if (active) UiTheme.primary(this)
+                else ContextCompat.getColor(this, R.color.text_secondary)
             button.imageTintList = ColorStateList.valueOf(color)
             button.alpha = 1f
         } catch (e: Throwable) { }
@@ -190,9 +197,8 @@ class PlayerActivity : AppCompatActivity() {
             if (fav) R.drawable.ic_favorite else R.drawable.ic_favorite_border
         )
         try {
-            val color = ContextCompat.getColor(
-                this, if (fav) R.color.accent_secondary else R.color.text_secondary
-            )
+            val color = if (fav) UiTheme.secondary(this)
+                else ContextCompat.getColor(this, R.color.text_secondary)
             btnFav.imageTintList = ColorStateList.valueOf(color)
         } catch (e: Throwable) { }
     }
@@ -234,7 +240,23 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyThemeColors()
         handler.post(tick)
+    }
+
+    /** Tema de color elegido aplicado al reproductor completo (1.4). */
+    private fun applyThemeColors() {
+        try {
+            btnPlay.background = UiTheme.circleGradient(this)
+            val primary = UiTheme.primary(this)
+            seekBar.progressTintList = ColorStateList.valueOf(primary)
+            seekBar.thumbTintList = ColorStateList.valueOf(primary)
+            tvPlayerArtist.setTextColor(primary)
+            findViewById<android.widget.Button>(R.id.btnGoogleLyrics)?.background =
+                UiTheme.gradient(this, 14f)
+            shownShuffle = null
+            shownRepeat = -1
+        } catch (e: Throwable) { }
     }
 
     override fun onPause() {
@@ -262,6 +284,11 @@ class PlayerActivity : AppCompatActivity() {
             val fav = try { song != null && db.isFavorite(song.id) } catch (e: Throwable) { false }
             styleFavorite(fav)
             shownLyricsLine = Int.MIN_VALUE
+        }
+        if (PlaybackService.favoriteVersion != shownFavoriteVersion) {
+            shownFavoriteVersion = PlaybackService.favoriteVersion
+            val fav = try { song != null && db.isFavorite(song.id) } catch (e: Throwable) { false }
+            styleFavorite(fav)
         }
         if (player.isPlaying != shownPlaying) {
             shownPlaying = player.isPlaying
@@ -346,7 +373,7 @@ class PlayerActivity : AppCompatActivity() {
             builder.append(lyricsLines[i].text).append("\n")
             if (i == current) {
                 builder.setSpan(
-                    ForegroundColorSpan(ContextCompat.getColor(this, R.color.accent_default)),
+                    ForegroundColorSpan(UiTheme.primary(this)),
                     start, builder.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
                 builder.setSpan(

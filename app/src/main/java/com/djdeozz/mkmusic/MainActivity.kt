@@ -68,7 +68,9 @@ class MainActivity : AppCompatActivity() {
         onClick = { _, index ->
             ensureService { service ->
                 service.playQueue(displayedSongs, index, detailTitle ?: PlaybackService.DEFAULT_QUEUE)
-                startActivity(Intent(this, PlayerActivity::class.java))
+                val openPlayer = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+                    .getBoolean(Prefs.OPEN_PLAYER_ON_TAP, true)
+                if (openPlayer) startActivity(Intent(this, PlayerActivity::class.java))
             }
         },
         onLongClick = { song -> showSongOptions(song) }
@@ -490,27 +492,41 @@ class MainActivity : AppCompatActivity() {
         groupAdapter.submit(displayedGroups.map { it.group })
     }
 
+    /**
+     * Aplica el tema de color elegido a TODA la interfaz (1.4): encabezado,
+     * banner de mix, pestañas, botones y mini-reproductor. Antes el acento
+     * solo cambiaba el color de unas letras.
+     */
     private fun applyAccent() {
-        val prefs = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-        val accentHex = prefs.getString(Prefs.ACCENT, "#7C3AED")
-        val key = "$accentHex|$tab|$detailTitle"
+        val palette = UiTheme.current(this)
+        val key = "${palette.name}|${UiTheme.isDark(this)}|$tab|$detailTitle"
         if (key == lastAccentKey) return
+        val paletteChanged = lastAccentKey?.substringBefore("|") != palette.name
         lastAccentKey = key
-        val accent = try {
-            Color.parseColor(accentHex)
-        } catch (e: Exception) {
-            Color.parseColor("#7C3AED")
-        }
-        // Pestañas píldora: la activa con fondo suave de acento, texto en
-        // acento y negrita; las demás en gris. Estado activo inconfundible.
-        val secondary = try {
-            androidx.core.content.ContextCompat.getColor(this, R.color.text_secondary)
-        } catch (e: Throwable) { Color.GRAY }
-        for ((t, btn) in tabButtons) {
-            val active = t == tab && detailTitle == null
-            btn.isSelected = active
-            btn.setTextColor(if (active) accent else secondary)
-            btn.setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        try {
+            findViewById<View>(R.id.headerCard)?.background = UiTheme.gradient(this, 24f)
+            shuffleBar.background = UiTheme.gradient(this, 18f)
+            findViewById<Button>(R.id.btnShuffleAll)?.let {
+                it.setTextColor(palette.primary)
+                it.compoundDrawableTintList = ColorStateList.valueOf(palette.primary)
+            }
+            miniPlay.background = UiTheme.circleGradient(this)
+            btnNewPlaylist.setTextColor(palette.primary)
+            val secondary = ContextCompat.getColor(this, R.color.text_secondary)
+            for ((t, btn) in tabButtons) {
+                val active = t == tab && detailTitle == null
+                btn.isSelected = active
+                btn.background = if (active) UiTheme.softPill(this, 999f) else null
+                btn.setTextColor(if (active) palette.primary else secondary)
+                btn.setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            }
+            if (paletteChanged) {
+                // Repintar filas para que el resaltado use la nueva paleta.
+                songAdapter.notifyDataSetChanged()
+                groupAdapter.notifyDataSetChanged()
+            }
+        } catch (e: Throwable) {
+            // El tema nunca debe tumbar la pantalla principal.
         }
     }
 
@@ -568,6 +584,7 @@ class MainActivity : AppCompatActivity() {
                     "Añadir a una lista" -> addToPlaylistDialog(song)
                     "Añadir a Favoritos", "Quitar de Favoritos" -> {
                         db.setFavorite(song.id, !db.isFavorite(song.id))
+                        PlaybackService.favoriteVersion++
                         refresh()
                     }
                     "Editar datos" -> Dialogs.showEditSong(this, song, db) { reloadLibrary() }
