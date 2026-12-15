@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Reproductor sencillo estilo Musicolet: portada grande, título/artista
-     centrados, progreso con tiempos, controles grandes y una fila discreta
-     de acciones. Plano, sin sombras caras. -->
+<!-- Reproductor 1.3: fondo con degradado suave, portada completa y
+     adaptable (fitCenter sobre fondo acorde, sin zoom), título a la
+     izquierda con jerarquía, controles grandes y acciones en píldora. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface"
+    android:background="@drawable/bg_player_gradient"
     android:fillViewport="true">
 
     <LinearLayout
@@ -13,7 +13,7 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingHorizontal="24dp"
-        android:paddingTop="8dp"
+        android:paddingTop="10dp"
         android:paddingBottom="24dp">
 
         <LinearLayout
@@ -52,45 +52,48 @@
                 android:src="@drawable/ic_queue" />
         </LinearLayout>
 
+        <!-- Portada adaptable: se ve completa, sin recorte ni zoom; el
+             fondo toma el color medio de la imagen cuando no es cuadrada. -->
         <ImageView
             android:id="@+id/ivBigCover"
             android:layout_width="match_parent"
-            android:layout_height="300dp"
-            android:layout_marginTop="12dp"
+            android:layout_height="330dp"
+            android:layout_marginTop="14dp"
             android:background="@drawable/bg_cover_round"
             android:clipToOutline="true"
             android:contentDescription="Carátula de la canción"
-            android:scaleType="centerCrop"
+            android:elevation="10dp"
+            android:scaleType="fitCenter"
             android:src="@drawable/cover_placeholder" />
 
         <TextView
             android:id="@+id/tvPlayerTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="22dp"
             android:ellipsize="end"
-            android:gravity="center"
+            android:fontFamily="sans-serif-medium"
             android:maxLines="2"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="20sp"
+            android:textColor="@color/text_primary"
+            android:textSize="23sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tvPlayerArtist"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="3dp"
             android:ellipsize="end"
-            android:gravity="center"
             android:maxLines="1"
-            android:textColor="@color/text_secondary"
-            android:textSize="15sp" />
+            android:textColor="@color/accent_default"
+            android:textSize="15.5sp" />
 
         <SeekBar
             android:id="@+id/seekBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="18dp"
+            android:progressBackgroundTint="@color/divider"
             android:progressTint="@color/accent_default"
             android:thumbTint="@color/accent_default" />
 
@@ -106,7 +109,7 @@
                 android:layout_weight="1"
                 android:text="0:00"
                 android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
+                android:textSize="12.5sp" />
 
             <TextView
                 android:id="@+id/tvDur"
@@ -114,73 +117,98 @@
                 android:layout_height="wrap_content"
                 android:text="0:00"
                 android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
+                android:textSize="12.5sp" />
         </LinearLayout>
 
-        <!-- Controles principales grandes y claros -->
+        <!-- Controles principales -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="10dp"
             android:gravity="center"
             android:orientation="horizontal">
 
-            <ImageButton android:id="@+id/btnShuffle" android:layout_width="52dp" android:layout_height="52dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/aleatorio" android:padding="13dp" android:src="@drawable/ic_shuffle" />
-            <ImageButton android:id="@+id/btnPrev" android:layout_width="64dp" android:layout_height="64dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/anterior" android:padding="14dp" android:src="@drawable/ic_prev" />
+            <ImageButton android:id="@+id/btnShuffle" android:layout_width="52dp" android:layout_height="52dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/aleatorio" android:padding="14dp" android:src="@drawable/ic_shuffle" />
+            <ImageButton android:id="@+id/btnPrev" android:layout_width="64dp" android:layout_height="64dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/anterior" android:padding="15dp" android:src="@drawable/ic_prev" />
             <ImageButton
                 android:id="@+id/btnPlay"
-                android:layout_width="76dp"
-                android:layout_height="76dp"
-                android:layout_marginHorizontal="10dp"
+                android:layout_width="80dp"
+                android:layout_height="80dp"
+                android:layout_marginHorizontal="12dp"
                 android:background="@drawable/bg_play_circle"
                 android:contentDescription="@string/reproducir"
-                android:padding="20dp"
+                android:elevation="8dp"
+                android:padding="21dp"
                 android:src="@drawable/ic_play"
                 android:tint="#FFFFFF" />
-            <ImageButton android:id="@+id/btnNext" android:layout_width="64dp" android:layout_height="64dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/siguiente" android:padding="14dp" android:src="@drawable/ic_next" />
-            <ImageButton android:id="@+id/btnRepeat" android:layout_width="52dp" android:layout_height="52dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/repetir" android:padding="13dp" android:src="@drawable/ic_repeat" />
+            <ImageButton android:id="@+id/btnNext" android:layout_width="64dp" android:layout_height="64dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/siguiente" android:padding="15dp" android:src="@drawable/ic_next" />
+            <ImageButton android:id="@+id/btnRepeat" android:layout_width="52dp" android:layout_height="52dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/repetir" android:padding="14dp" android:src="@drawable/ic_repeat" />
         </LinearLayout>
 
-        <!-- Acciones secundarias discretas -->
+        <!-- Acciones secundarias en píldora -->
         <LinearLayout
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="20dp"
+            android:background="@drawable/bg_secondary_card"
             android:gravity="center"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp">
 
-            <ImageButton android:id="@+id/btnFav" android:layout_width="52dp" android:layout_height="52dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/favorito" android:padding="13dp" android:src="@drawable/ic_favorite_border" />
-            <ImageButton android:id="@+id/btnLyrics" android:layout_width="52dp" android:layout_height="52dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/letra" android:padding="13dp" android:src="@drawable/ic_lyrics" />
-            <ImageButton android:id="@+id/btnEqPlayer" android:layout_width="52dp" android:layout_height="52dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/ecualizador" android:padding="13dp" android:src="@drawable/ic_eq" />
-            <ImageButton android:id="@+id/btnSleep" android:layout_width="52dp" android:layout_height="52dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/temporizador" android:padding="13dp" android:src="@drawable/ic_timer" />
-            <ImageButton android:id="@+id/btnMorePlayer" android:layout_width="52dp" android:layout_height="52dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="Más opciones" android:padding="13dp" android:src="@drawable/ic_more" />
+            <ImageButton android:id="@+id/btnFav" android:layout_width="50dp" android:layout_height="50dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/favorito" android:padding="13dp" android:src="@drawable/ic_favorite_border" />
+            <ImageButton android:id="@+id/btnLyrics" android:layout_width="50dp" android:layout_height="50dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/letra" android:padding="13dp" android:src="@drawable/ic_lyrics" />
+            <ImageButton android:id="@+id/btnEqPlayer" android:layout_width="50dp" android:layout_height="50dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/ecualizador" android:padding="13dp" android:src="@drawable/ic_eq" />
+            <ImageButton android:id="@+id/btnSleep" android:layout_width="50dp" android:layout_height="50dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/temporizador" android:padding="13dp" android:src="@drawable/ic_timer" />
+            <ImageButton android:id="@+id/btnMorePlayer" android:layout_width="50dp" android:layout_height="50dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="Más opciones" android:padding="13dp" android:src="@drawable/ic_more" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/tvABInfo"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="10dp"
             android:gravity="center"
             android:textColor="@color/text_secondary"
             android:visibility="gone" />
 
-        <ScrollView
-            android:id="@+id/lyricsScroll"
+        <LinearLayout
+            android:id="@+id/lyricsPanel"
             android:layout_width="match_parent"
-            android:layout_height="280dp"
-            android:layout_marginTop="14dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="vertical"
             android:visibility="gone">
 
-            <TextView
-                android:id="@+id/tvLyrics"
+            <Button
+                android:id="@+id/btnGoogleLyrics"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:lineSpacingMultiplier="1.45"
-                android:padding="16dp"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="16sp" />
-        </ScrollView>
+                android:layout_height="48dp"
+                android:background="@drawable/bg_gradient_accent"
+                android:text="Buscar letra en Google"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <ScrollView
+                android:id="@+id/lyricsScroll"
+                android:layout_width="match_parent"
+                android:layout_height="280dp"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_mini_card">
+
+                <TextView
+                    android:id="@+id/tvLyrics"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:lineSpacingMultiplier="1.45"
+                    android:padding="18dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp" />
+            </ScrollView>
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

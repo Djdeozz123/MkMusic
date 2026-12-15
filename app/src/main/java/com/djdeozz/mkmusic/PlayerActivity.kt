@@ -2,6 +2,8 @@ package com.djdeozz.mkmusic
 
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -9,6 +11,7 @@ import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.View
@@ -20,6 +23,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -123,7 +127,7 @@ class PlayerActivity : AppCompatActivity() {
                 val song = svc()?.currentSong() ?: return@setOnClickListener
                 val fav = !db.isFavorite(song.id)
                 db.setFavorite(song.id, fav)
-                btnFav.setImageResource(if (fav) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+                styleFavorite(fav)
                 Toast.makeText(this, if (fav) "Agregada a Favoritos" else "Quitada de Favoritos", Toast.LENGTH_SHORT).show()
             } catch (e: Throwable) {
                 Toast.makeText(this, "No se pudo guardar el favorito", Toast.LENGTH_SHORT).show()
@@ -137,9 +141,12 @@ class PlayerActivity : AppCompatActivity() {
         }
         findViewById<ImageButton>(R.id.btnLyrics).setOnClickListener {
             lyricsVisible = !lyricsVisible
-            findViewById<ScrollView>(R.id.lyricsScroll).visibility =
+            findViewById<View>(R.id.lyricsPanel).visibility =
                 if (lyricsVisible) View.VISIBLE else View.GONE
             if (lyricsVisible) svc()?.let { loadLyrics(it) }
+        }
+        findViewById<android.widget.Button>(R.id.btnGoogleLyrics).setOnClickListener {
+            searchLyricsOnGoogle()
         }
         findViewById<ImageButton>(R.id.btnEqPlayer).setOnClickListener {
             try { Dialogs.showEqualizer(this) } catch (e: Throwable) {
@@ -160,6 +167,34 @@ class PlayerActivity : AppCompatActivity() {
                 try { svc()?.player?.seekTo((sb?.progress ?: 0).toLong()) } catch (e: Throwable) { }
             }
         })
+    }
+
+
+    /** Aleatorio/repetir encendidos: círculo suave + icono en acento. */
+    private fun styleToggle(button: ImageButton, active: Boolean) {
+        try {
+            button.setBackgroundResource(
+                if (active) R.drawable.bg_control_active
+                else android.R.color.transparent
+            )
+            val color = ContextCompat.getColor(
+                this, if (active) R.color.accent_default else R.color.text_secondary
+            )
+            button.imageTintList = ColorStateList.valueOf(color)
+            button.alpha = 1f
+        } catch (e: Throwable) { }
+    }
+
+    private fun styleFavorite(fav: Boolean) {
+        btnFav.setImageResource(
+            if (fav) R.drawable.ic_favorite else R.drawable.ic_favorite_border
+        )
+        try {
+            val color = ContextCompat.getColor(
+                this, if (fav) R.color.accent_secondary else R.color.text_secondary
+            )
+            btnFav.imageTintList = ColorStateList.valueOf(color)
+        } catch (e: Throwable) { }
     }
 
     private fun svc(): PlaybackService? = PlaybackService.instance
@@ -225,7 +260,7 @@ class PlayerActivity : AppCompatActivity() {
                 ivBigCover.setImageResource(R.drawable.cover_placeholder)
             }
             val fav = try { song != null && db.isFavorite(song.id) } catch (e: Throwable) { false }
-            btnFav.setImageResource(if (fav) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+            styleFavorite(fav)
             shownLyricsLine = Int.MIN_VALUE
         }
         if (player.isPlaying != shownPlaying) {
@@ -234,15 +269,15 @@ class PlayerActivity : AppCompatActivity() {
         }
         if (player.shuffleModeEnabled != shownShuffle) {
             shownShuffle = player.shuffleModeEnabled
-            btnShuffle.alpha = if (player.shuffleModeEnabled) 1f else 0.4f
+            styleToggle(btnShuffle, player.shuffleModeEnabled)
         }
         if (player.repeatMode != shownRepeat) {
             shownRepeat = player.repeatMode
-            when (player.repeatMode) {
-                Player.REPEAT_MODE_ONE -> { btnRepeat.setImageResource(R.drawable.ic_repeat_one); btnRepeat.alpha = 1f }
-                Player.REPEAT_MODE_ALL -> { btnRepeat.setImageResource(R.drawable.ic_repeat); btnRepeat.alpha = 1f }
-                else -> { btnRepeat.setImageResource(R.drawable.ic_repeat); btnRepeat.alpha = 0.4f }
-            }
+            btnRepeat.setImageResource(
+                if (player.repeatMode == Player.REPEAT_MODE_ONE) R.drawable.ic_repeat_one
+                else R.drawable.ic_repeat
+            )
+            styleToggle(btnRepeat, player.repeatMode != Player.REPEAT_MODE_OFF)
         }
         val dur = player.duration.coerceAtLeast(0)
         val pos = player.currentPosition.coerceAtLeast(0)
@@ -275,7 +310,8 @@ class PlayerActivity : AppCompatActivity() {
                     lines == null -> {
                         lyricsLines = emptyList()
                         tvLyrics.text = "No se encontró letra para esta canción.\n\n" +
-                            "Pon un archivo .lrc con el mismo nombre que la canción, en la misma carpeta, " +
+                            "Toca «Buscar letra en Google» para verla en el navegador, o pon un " +
+                            "archivo .lrc con el mismo nombre que la canción, en la misma carpeta, " +
                             "y MkMusic lo mostrará sincronizado."
                     }
                     lines.isEmpty() -> {
@@ -310,7 +346,7 @@ class PlayerActivity : AppCompatActivity() {
             builder.append(lyricsLines[i].text).append("\n")
             if (i == current) {
                 builder.setSpan(
-                    ForegroundColorSpan(Color.parseColor("#0F766E")),
+                    ForegroundColorSpan(ContextCompat.getColor(this, R.color.accent_default)),
                     start, builder.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
                 builder.setSpan(
@@ -364,36 +400,71 @@ class PlayerActivity : AppCompatActivity() {
             Toast.makeText(this, "La cola está vacía", Toast.LENGTH_SHORT).show()
             return
         }
+        // Orden REAL: primero la que suena y después las que seguirán,
+        // según aleatorio/repetición (antes se pintaba la lista tal cual
+        // y no coincidía con lo que sonaba después).
+        val order = service.queueOrderIndices()
+        val orderedSongs = order.mapNotNull { queue.getOrNull(it) }
         val recycler = RecyclerView(this)
         recycler.layoutManager = LinearLayoutManager(this)
         lateinit var dialog: AlertDialog
         val adapter = SongAdapter(
-            onClick = { _, index ->
-                service.jumpTo(index)
+            onClick = { _, position ->
+                val realIndex = order.getOrNull(position)
+                if (realIndex != null) service.jumpTo(realIndex)
                 dialog.dismiss()
             },
-            onLongClick = { song ->
+            onLongClick = { },
+            onLongClickIndex = { song, position ->
+                val realIndex = order.getOrNull(position)
                 AlertDialog.Builder(this)
                     .setTitle(song.title)
                     .setItems(arrayOf("Quitar de la cola")) { _, _ ->
-                        val idx = PlaybackService.queue.indexOf(song)
-                        if (idx >= 0) service.removeFromQueue(idx)
+                        if (realIndex != null) service.removeFromQueue(realIndex)
                         dialog.dismiss()
                         showQueueDialog(service)
                     }
                     .show()
-            })
-        adapter.submit(queue.toList())
-        adapter.setCurrentSongId(service.currentSong()?.id ?: -1L)
+            },
+            stableIds = false
+        )
+        adapter.submit(orderedSongs)
+        adapter.setCurrentPosition(0)
         recycler.adapter = adapter
+        val shuffleLabel = try {
+            if (service.player.shuffleModeEnabled) " · Aleatorio activado" else ""
+        } catch (e: Throwable) { "" }
         dialog = AlertDialog.Builder(this)
-            .setTitle("Cola: ${PlaybackService.currentQueueName} (${queue.size})")
+            .setTitle("Sigue en la cola$shuffleLabel")
             .setView(recycler)
             .setNeutralButton("Vaciar cola") { _, _ -> service.clearQueue() }
             .setPositiveButton("Cerrar", null)
             .create()
         dialog.show()
-        val current = service.player.currentMediaItemIndex
-        if (current in queue.indices) recycler.scrollToPosition(current)
     }
+
+    /**
+     * Abre Google en el navegador buscando la letra de la canción actual.
+     * MkMusic no tiene (ni necesita) permiso de Internet: solo lanza el
+     * navegador del teléfono con la búsqueda ya escrita.
+     */
+    private fun searchLyricsOnGoogle() {
+        try {
+            val song = svc()?.currentSong()
+            if (song == null) {
+                Toast.makeText(this, "No hay ninguna canción reproduciéndose", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val query = "${song.artist} ${song.title} letra".trim()
+            val url = "https://www.google.com/search?q=" + Uri.encode(query)
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: Throwable) {
+            Toast.makeText(
+                this,
+                "No se pudo abrir el navegador para buscar la letra",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
 }

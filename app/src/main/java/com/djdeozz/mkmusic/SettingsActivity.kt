@@ -14,8 +14,8 @@ import androidx.appcompat.app.AppCompatDelegate
 
 class SettingsActivity : AppCompatActivity() {
 
-    private val accentNames = listOf("Verde azulado", "Rosa", "Azul", "Verde", "Morado", "Naranja")
-    private val accentValues = listOf("#0F766E", "#E91E63", "#2196F3", "#4CAF50", "#9C27B0", "#FF9800")
+    private val accentNames = listOf("Violeta", "Rosa", "Verde azulado", "Azul", "Verde", "Morado", "Naranja")
+    private val accentValues = listOf("#7C3AED", "#E91E63", "#0F766E", "#2196F3", "#4CAF50", "#9C27B0", "#FF9800")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

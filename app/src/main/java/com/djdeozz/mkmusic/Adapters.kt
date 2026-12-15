@@ -3,6 +3,7 @@ package com.djdeozz.mkmusic
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.Handler
@@ -15,6 +16,7 @@ import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import java.lang.ref.WeakReference
@@ -42,6 +44,10 @@ object CoverLoader {
     private val executor = Executors.newFixedThreadPool(2)
     private val main = Handler(Looper.getMainLooper())
     private val waiting = HashMap<String, MutableList<WeakReference<ImageView>>>()
+    // Color medio de cada portada (calculado en segundo plano, una vez):
+    // sirve de fondo acorde cuando la imagen no es cuadrada y se muestra
+    // completa con fitCenter, sin zoom ni recorte feo.
+    private val colorCache = HashMap<String, Int>()
 
     /** Carátula por álbum (listas). */
     fun load(imageView: ImageView, albumId: Long, targetPx: Int = THUMB_PX) {
@@ -49,14 +55,14 @@ object CoverLoader {
             showPlaceholder(imageView, "none")
             return
         }
-        request(imageView, "a$albumId/$targetPx") { ctx ->
+        request(imageView, "a$albumId/$targetPx", tintBackground = true) { ctx ->
             decodeAlbumArt(ctx, albumId, targetPx)
         }
     }
 
     /** Portada de la canción que suena: arte del álbum o thumbnail incrustado. */
     fun loadSong(imageView: ImageView, song: Song, targetPx: Int = BIG_PX) {
-        request(imageView, "s${song.id}/$targetPx") { ctx ->
+        request(imageView, "s${song.id}/$targetPx", tintBackground = true) { ctx ->
             (if (song.albumId > 0) decodeAlbumArt(ctx, song.albumId, targetPx) else null)
                 ?: decodeEmbeddedArt(ctx, song, targetPx)
         }
@@ -65,16 +71,24 @@ object CoverLoader {
     private fun showPlaceholder(imageView: ImageView, key: String) {
         if (imageView.tag == key) return
         imageView.tag = key
+        imageView.setBackgroundResource(R.drawable.bg_cover_round)
         imageView.setImageResource(R.drawable.cover_placeholder)
     }
 
-    private fun request(imageView: ImageView, key: String, decode: (Context) -> Bitmap?) {
+    private fun request(
+        imageView: ImageView,
+        key: String,
+        tintBackground: Boolean,
+        decode: (Context) -> Bitmap?
+    ) {
         if (imageView.tag == key) return // ya muestra (o ya pidió) esta carátula
         imageView.tag = key
         cache.get(key)?.let {
             imageView.setImageBitmap(it)
+            if (tintBackground) colorCache[key]?.let { c -> imageView.setBackgroundColor(c) }
             return
         }
+        imageView.setBackgroundResource(R.drawable.bg_cover_round)
         imageView.setImageResource(R.drawable.cover_placeholder)
         val appContext = imageView.context.applicationContext
         synchronized(waiting) {
@@ -94,6 +108,11 @@ object CoverLoader {
                 null
             }
             if (bmp != null) cache.put(key, bmp)
+            val avgColor = if (bmp != null && tintBackground) averageColor(bmp) else null
+            if (avgColor != null) synchronized(colorCache) {
+                if (colorCache.size > 600) colorCache.clear()
+                colorCache[key] = avgColor
+            }
             val targets: List<WeakReference<ImageView>>
             synchronized(waiting) {
                 targets = waiting.remove(key) ?: emptyList()
@@ -102,35 +121,65 @@ object CoverLoader {
                 main.post {
                     for (ref in targets) {
                         val view = ref.get() ?: continue
-                        if (view.tag == key) view.setImageBitmap(bmp)
+                        if (view.tag == key) {
+                            view.setImageBitmap(bmp)
+                            if (avgColor != null) view.setBackgroundColor(avgColor)
+                        }
                     }
                 }
             }
         }
     }
 
+    /**
+     * Color medio oscurecido de la portada, para el fondo detrás de la
+     * imagen completa (fitCenter). Se calcula en el hilo de carga reduciendo
+     * a 1x1: barato y una sola vez por portada.
+     */
+    private fun averageColor(bmp: Bitmap): Int? {
+        return try {
+            val tiny = Bitmap.createScaledBitmap(bmp, 1, 1, true)
+            val px = tiny.getPixel(0, 0)
+            if (tiny !== bmp) tiny.recycle()
+            // Oscurecer un poco para que se vea como fondo, no como bloque.
+            Color.rgb(
+                (Color.red(px) * 0.72f).toInt(),
+                (Color.green(px) * 0.72f).toInt(),
+                (Color.blue(px) * 0.72f).toInt()
+            )
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
     private fun decodeAlbumArt(context: Context, albumId: Long, targetPx: Int): Bitmap? {
         val uri = Library.albumArtUri(albumId)
         return try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                context.contentResolver.loadThumbnail(uri, Size(targetPx, targetPx), null)
-            } else {
-                // Android 9: decodificar desde el stream en dos pasadas
-                // (límites + muestreo). Antes se hacía readBytes() completo:
-                // una portada de varios MB entraba entera a memoria y podía
-                // matar la app en un A10.
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it, null, bounds)
-                }
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-                val opts = BitmapFactory.Options().apply {
-                    inSampleSize = sampleFor(bounds.outWidth, bounds.outHeight, targetPx)
-                    inPreferredConfig = Bitmap.Config.RGB_565
-                }
-                context.contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it, null, opts)
-                }
+            // Decodificar el arte original desde el stream en dos pasadas
+            // (límites + muestreo) en TODAS las versiones: loadThumbnail()
+            // recorta a cuadrado y por eso los thumbnails se veían con zoom.
+            // Así se conserva la relación de aspecto real de la imagen.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                // Respaldo: miniatura del sistema si el stream no dio imagen.
+                return if (Build.VERSION.SDK_INT >= 29) {
+                    try {
+                        context.contentResolver.loadThumbnail(uri, Size(targetPx, targetPx), null)
+                    } catch (e: Throwable) {
+                        null
+                    }
+                } else null
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sampleFor(bounds.outWidth, bounds.outHeight, targetPx)
+                inPreferredConfig =
+                    if (targetPx >= 512) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
+            }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, opts)
             }
         } catch (e: Throwable) {
             null
@@ -138,8 +187,11 @@ object CoverLoader {
     }
 
     private fun sampleFor(width: Int, height: Int, targetPx: Int): Int {
+        // Muestreo según el lado mayor: una imagen 16:9 se reduce igual de
+        // bien que una cuadrada, sin cargar píxeles de más en el A10.
+        val longest = maxOf(width, height)
         var sample = 1
-        while (width / (sample * 2) >= targetPx && height / (sample * 2) >= targetPx) {
+        while (longest / (sample * 2) >= targetPx) {
             sample *= 2
         }
         return sample
@@ -173,7 +225,8 @@ object CoverLoader {
         val sample = sampleFor(bounds.outWidth, bounds.outHeight, targetPx)
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.RGB_565
+            inPreferredConfig =
+                if (targetPx >= 512) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
         }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
@@ -181,14 +234,21 @@ object CoverLoader {
 
 class SongAdapter(
     private val onClick: (Song, Int) -> Unit,
-    private val onLongClick: (Song) -> Unit
+    private val onLongClick: (Song) -> Unit,
+    // Posición exacta de la fila (la cola puede tener la misma canción
+    // repetida; quitar por objeto quitaría la primera, no la tocada).
+    private val onLongClickIndex: ((Song, Int) -> Unit)? = null,
+    stableIds: Boolean = true
 ) : RecyclerView.Adapter<SongAdapter.Holder>() {
 
     private var songs: List<Song> = emptyList()
     private var currentSongId: Long = -1L
+    // La fila que suena se marca por posición cuando se conoce (cola con
+    // repetidas); -1 = marcar por id de canción (listas normales).
+    private var currentPosition: Int = -1
 
     init {
-        setHasStableIds(true)
+        setHasStableIds(stableIds)
     }
 
     fun submit(newSongs: List<Song>) {
@@ -214,12 +274,23 @@ class SongAdapter(
 
     /** Resalta la canción que está sonando, actualizando solo 2 filas. */
     fun setCurrentSongId(id: Long) {
-        if (id == currentSongId) return
-        val oldIndex = songs.indexOfFirst { it.id == currentSongId }
+        if (id == currentSongId && currentPosition < 0) return
+        val oldIndex = if (currentPosition >= 0) currentPosition
+            else songs.indexOfFirst { it.id == currentSongId }
         currentSongId = id
+        currentPosition = -1
         val newIndex = songs.indexOfFirst { it.id == id }
         if (oldIndex >= 0) notifyItemChanged(oldIndex)
         if (newIndex >= 0) notifyItemChanged(newIndex)
+    }
+
+    /** Resalta una fila exacta (vista de cola: la primera es la que suena). */
+    fun setCurrentPosition(position: Int) {
+        if (position == currentPosition) return
+        val old = currentPosition
+        currentPosition = position
+        if (old >= 0) notifyItemChanged(old)
+        if (position >= 0) notifyItemChanged(position)
     }
 
     class Holder(view: View) : RecyclerView.ViewHolder(view) {
@@ -242,19 +313,44 @@ class SongAdapter(
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val song = songs[position]
+        val isCurrent = if (currentPosition >= 0) position == currentPosition
+            else song.id == currentSongId
         holder.title.text = song.title
         holder.artist.text = if (song.album.isEmpty()) song.artist else "${song.artist} • ${song.album}"
         holder.duration.text = formatDuration(song.durationMs)
-        holder.playingBar.visibility = if (song.id == currentSongId) View.VISIBLE else View.INVISIBLE
+        holder.playingBar.visibility = if (isCurrent) View.VISIBLE else View.INVISIBLE
+        // Estado activo claro: fondo suave de acento + título en acento.
+        holder.itemView.setBackgroundResource(
+            if (isCurrent) R.drawable.bg_row_playing else R.drawable.bg_row
+        )
+        holder.title.setTextColor(
+            ContextCompat.getColor(
+                holder.itemView.context,
+                if (isCurrent) R.color.accent_default else R.color.text_primary
+            )
+        )
         CoverLoader.load(holder.cover, song.albumId)
         holder.itemView.setOnClickListener {
             val pos = holder.bindingAdapterPosition
             if (pos != RecyclerView.NO_POSITION) onClick(song, pos)
         }
         holder.itemView.setOnLongClickListener {
-            onLongClick(song); true
+            val pos = holder.bindingAdapterPosition
+            if (onLongClickIndex != null && pos != RecyclerView.NO_POSITION) {
+                onLongClickIndex.invoke(song, pos)
+            } else {
+                onLongClick(song)
+            }
+            true
         }
-        holder.more.setOnClickListener { onLongClick(song) }
+        holder.more.setOnClickListener {
+            val pos = holder.bindingAdapterPosition
+            if (onLongClickIndex != null && pos != RecyclerView.NO_POSITION) {
+                onLongClickIndex.invoke(song, pos)
+            } else {
+                onLongClick(song)
+            }
+        }
     }
 }
 
@@ -303,6 +399,7 @@ class GroupAdapter(
             CoverLoader.load(holder.icon, first.albumId)
         } else {
             holder.icon.tag = "icon${group.iconRes}"
+            holder.icon.setBackgroundResource(R.drawable.bg_cover_round)
             holder.icon.setImageResource(group.iconRes)
         }
         holder.itemView.setOnClickListener { onClick(group) }

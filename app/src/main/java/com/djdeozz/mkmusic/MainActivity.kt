@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvCount: TextView
     private lateinit var btnBack: ImageButton
     private lateinit var btnNewPlaylist: Button
+    private lateinit var shuffleBar: View
     private lateinit var etSearch: EditText
     private lateinit var miniPlayer: LinearLayout
     private lateinit var miniCover: ImageView
@@ -159,6 +160,7 @@ class MainActivity : AppCompatActivity() {
         tvCount = findViewById(R.id.tvCount)
         btnBack = findViewById(R.id.btnBack)
         btnNewPlaylist = findViewById(R.id.btnNewPlaylist)
+        shuffleBar = findViewById(R.id.shuffleBar)
         etSearch = findViewById(R.id.etSearch)
         miniPlayer = findViewById(R.id.miniPlayer)
         miniCover = findViewById(R.id.miniCover)
@@ -185,6 +187,22 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
         btnNewPlaylist.setOnClickListener { createPlaylistDialog(null) }
+        // Mix aleatorio: todas las canciones (o las que se ven si hay
+        // búsqueda) en orden mezclado, empezando por una al azar.
+        findViewById<Button>(R.id.btnShuffleAll).setOnClickListener {
+            val songs = displayedSongs.ifEmpty { allSongs }
+            if (songs.isEmpty()) {
+                Toast.makeText(this, "Todavía no hay canciones para mezclar", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            ensureService { service ->
+                service.playQueue(
+                    songs, songs.indices.random(), "Mix aleatorio",
+                    shuffleEnabled = true
+                )
+                startActivity(Intent(this, PlayerActivity::class.java))
+            }
+        }
         miniPlayer.setOnClickListener {
             if (PlaybackService.instance != null) {
                 startActivity(Intent(this, PlayerActivity::class.java))
@@ -395,6 +413,9 @@ class MainActivity : AppCompatActivity() {
         btnBack.visibility = if (detailTitle != null) View.VISIBLE else View.GONE
         btnNewPlaylist.visibility =
             if (tab == Tab.PLAYLISTS && detailTitle == null) View.VISIBLE else View.GONE
+        // El mix aleatorio vive en el apartado de todas las canciones.
+        shuffleBar.visibility =
+            if (tab == Tab.SONGS && detailTitle == null) View.VISIBLE else View.GONE
         applyAccent()
         if (!libraryLoaded) return
 
@@ -471,22 +492,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyAccent() {
         val prefs = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-        val accentHex = prefs.getString(Prefs.ACCENT, "#0F766E")
+        val accentHex = prefs.getString(Prefs.ACCENT, "#7C3AED")
         val key = "$accentHex|$tab|$detailTitle"
         if (key == lastAccentKey) return
         lastAccentKey = key
         val accent = try {
             Color.parseColor(accentHex)
         } catch (e: Exception) {
-            Color.parseColor("#0F766E")
+            Color.parseColor("#7C3AED")
         }
-        // Pestañas de texto simples: la activa en acento y negrita,
-        // las demás en gris. Sin píldoras ni fondos.
+        // Pestañas píldora: la activa con fondo suave de acento, texto en
+        // acento y negrita; las demás en gris. Estado activo inconfundible.
         val secondary = try {
             androidx.core.content.ContextCompat.getColor(this, R.color.text_secondary)
         } catch (e: Throwable) { Color.GRAY }
         for ((t, btn) in tabButtons) {
             val active = t == tab && detailTitle == null
+            btn.isSelected = active
             btn.setTextColor(if (active) accent else secondary)
             btn.setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         }

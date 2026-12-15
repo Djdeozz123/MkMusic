@@ -18,14 +18,16 @@ Código, nombre e icono originales. Paquete: `com.djdeozz.mkmusic` · minSdk 26 
 **Reproducción**
 - Reproducción en segundo plano con notificación y controles en pantalla de bloqueo
   (Media3 / ExoPlayer), foco de audio y pausa al desconectar audífonos.
-- Cola editable: saltar a una canción, quitar canciones, vaciar la cola.
+- Cola editable en el orden real que seguirá (con o sin aleatorio): saltar a una canción, quitar canciones, vaciar la cola.
+- Botón **Mix aleatorio** en Canciones: mezcla toda tu música con un toque.
 - **Varias colas con nombre**, cada una recuerda su canción y posición (como Musicolet).
 - Aleatorio, repetir todo / repetir una, favoritos.
 - Velocidad 0.5x–2x sin cambiar el tono.
 - Repetir tramo **A-B**.
 - Temporizador de sueño por minutos o al terminar la canción.
 - Letra sincronizada desde archivo `.lrc` junto a la canción (o `.txt` simple),
-  con la línea actual resaltada.
+  con la línea actual resaltada, y botón **Buscar letra en Google** que abre el
+  navegador con la búsqueda lista (la app sigue sin permiso de Internet).
 - Compartir canción y ver detalles (tamaño, ruta, veces reproducida…).
 
 **Listas**
@@ -35,8 +37,10 @@ Código, nombre e icono originales. Paquete: `com.djdeozz.mkmusic` · minSdk 26 
 - Exportar cualquier lista/álbum/carpeta como `.m3u`.
 
 **Sonido**
-- Ecualizador con bandas y preajustes (Normal, Rock, Pop, Jazz, Clásica, Bajos, Agudos).
-- Refuerzo de bajos y sonido envolvente (virtualizer).
+- Ecualizador con bandas libres (frecuencia real y valor en dB) y preajustes
+  (Bajos potentes, Reguetón/Trap, Electrónica, Fiesta, Rock, Pop, Jazz, Clásica,
+  Voz clara, Agudos, Normal).
+- Refuerzo de bajos real y sonido envolvente, cada uno con intensidad 0–100%.
 - **Ajuste separado por salida**: altavoz, audífonos con cable y Bluetooth.
 
 **Datos y respaldo**

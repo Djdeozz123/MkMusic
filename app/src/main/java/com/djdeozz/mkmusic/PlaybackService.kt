@@ -18,6 +18,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -177,7 +178,8 @@ class PlaybackService : MediaSessionService() {
         startIndex: Int,
         queueName: String = DEFAULT_QUEUE,
         autoplay: Boolean = true,
-        startPositionMs: Long = 0L
+        startPositionMs: Long = 0L,
+        shuffleEnabled: Boolean? = null
     ) {
         if (songs.isEmpty() || !::player.isInitialized) return
         queue = songs.toMutableList()
@@ -185,6 +187,12 @@ class PlaybackService : MediaSessionService() {
         val items = queue.map { mediaItemFor(it) }
         val safeIndex = startIndex.coerceIn(0, queue.lastIndex)
         player.setMediaItems(items, safeIndex, startPositionMs)
+        // El aleatorio se aplica DESPUÉS de fijar la canción inicial: así
+        // empieza la elegida y el resto sigue en el orden mezclado real de
+        // ExoPlayer, que es el mismo que muestra la vista de cola.
+        if (shuffleEnabled != null) {
+            try { player.shuffleModeEnabled = shuffleEnabled } catch (e: Throwable) { }
+        }
         player.prepare()
         player.playWhenReady = autoplay
         if (autoplay) {
@@ -194,14 +202,66 @@ class PlaybackService : MediaSessionService() {
         updateWidget()
     }
 
+    /**
+     * Orden REAL de reproducción desde la canción actual: primero la que
+     * suena y después las que seguirán, respetando aleatorio y repetición.
+     * Se lee del Timeline de ExoPlayer (getNextWindowIndex con shuffle y
+     * repeat), no del orden de la lista: antes la cola se pintaba en orden
+     * de lista aunque el aleatorio estuviera prendido, y no coincidía con
+     * lo que sonaba después. Con repetir-todo, al terminar vuelve a las
+     * primeras (también es el orden real); con repetir-una, solo la actual.
+     */
+    fun queueOrderIndices(): List<Int> {
+        if (queue.isEmpty() || !::player.isInitialized) return emptyList()
+        val current = player.currentMediaItemIndex
+        if (current !in queue.indices) return queue.indices.toList()
+        val result = mutableListOf(current)
+        val seen = mutableSetOf(current)
+        try {
+            val timeline = player.currentTimeline
+            if (!timeline.isEmpty) {
+                var idx = current
+                while (result.size < queue.size) {
+                    val next = timeline.getNextWindowIndex(
+                        idx, player.repeatMode, player.shuffleModeEnabled
+                    )
+                    if (next == C.INDEX_UNSET || next !in queue.indices || next in seen) break
+                    result.add(next)
+                    seen.add(next)
+                    idx = next
+                }
+                return result
+            }
+        } catch (e: Throwable) {
+            // Si el Timeline falla, se cae al orden de lista de abajo.
+        }
+        for (i in current + 1 until queue.size) result.add(i)
+        return result
+    }
+
     fun playNext(song: Song) {
         if (queue.isEmpty()) {
             playQueue(listOf(song), 0, currentQueueName)
             return
         }
-        val insertAt = (player.currentMediaItemIndex + 1).coerceIn(0, queue.size)
-        queue.add(insertAt, song)
-        player.addMediaItem(insertAt, mediaItemFor(song))
+        if (player.shuffleModeEnabled) {
+            // Con aleatorio, insertar "debajo" en la lista no garantiza que
+            // suene siguiente (ExoPlayer mezcla el nuevo ítem donde quiere).
+            // Se agrega al final y se fija un orden mezclado explícito:
+            // actual → esta canción → el resto en el orden que ya seguía.
+            val upcoming = queueOrderIndices()
+            val current = player.currentMediaItemIndex
+            queue.add(song)
+            player.addMediaItem(mediaItemFor(song))
+            val inserted = queue.lastIndex
+            val rest = upcoming.drop(1)
+            val played = queue.indices.filter { it != inserted && it !in upcoming }
+            applyShuffleOrder(listOf(current, inserted) + rest + played)
+        } else {
+            val insertAt = (player.currentMediaItemIndex + 1).coerceIn(0, queue.size)
+            queue.add(insertAt, song)
+            player.addMediaItem(insertAt, mediaItemFor(song))
+        }
         saveCurrentQueue()
     }
 
@@ -210,9 +270,35 @@ class PlaybackService : MediaSessionService() {
             playQueue(listOf(song), 0, currentQueueName)
             return
         }
-        queue.add(song)
-        player.addMediaItem(mediaItemFor(song))
+        if (player.shuffleModeEnabled) {
+            // "Añadir a la cola" = al final de lo que sigue, también con
+            // aleatorio: orden explícito actual → siguientes → esta → ya
+            // reproducidas (que solo vuelven si repetir-todo está activo).
+            val upcoming = queueOrderIndices()
+            queue.add(song)
+            player.addMediaItem(mediaItemFor(song))
+            val inserted = queue.lastIndex
+            val played = queue.indices.filter { it != inserted && it !in upcoming }
+            applyShuffleOrder(upcoming + inserted + played)
+        } else {
+            queue.add(song)
+            player.addMediaItem(mediaItemFor(song))
+        }
         saveCurrentQueue()
+    }
+
+    /** Fija el orden mezclado exacto (permutación de todos los índices). */
+    private fun applyShuffleOrder(order: List<Int>) {
+        try {
+            val clean = order.filter { it in queue.indices }.distinct()
+            if (clean.size != queue.size) return
+            player.setShuffleOrder(
+                ShuffleOrder.DefaultShuffleOrder(clean.toIntArray(), System.nanoTime())
+            )
+        } catch (e: Throwable) {
+            // Si falla, ExoPlayer conserva su orden; la cola lo refleja igual
+            // porque se lee del Timeline.
+        }
     }
 
     fun removeFromQueue(index: Int) {

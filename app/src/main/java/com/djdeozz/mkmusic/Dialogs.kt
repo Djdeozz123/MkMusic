@@ -3,14 +3,20 @@ package com.djdeozz.mkmusic
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.provider.MediaStore
 import android.view.Gravity
+import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import java.io.File
 
 object Dialogs {
@@ -31,25 +37,50 @@ object Dialogs {
         }
         EqManager.attach(context, service.player.audioSessionId)
         val route = EqManager.routeLabel(EqManager.routeKey(context))
+        val density = context.resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+        val accent = ContextCompat.getColor(context, R.color.accent_default)
+        val secondary = ContextCompat.getColor(context, R.color.text_secondary)
+
+        fun styleSeek(seek: SeekBar) {
+            seek.progressTintList = ColorStateList.valueOf(accent)
+            seek.thumbTintList = ColorStateList.valueOf(accent)
+        }
+        fun sectionTitle(text: String): TextView = TextView(context).apply {
+            this.text = text
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(16), 0, dp(4))
+        }
 
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 8)
+            setPadding(dp(20), dp(8), dp(20), dp(12))
         }
         container.addView(TextView(context).apply {
-            text = "Salida: $route (cada salida guarda su propio ajuste)"
+            text = "Salida: $route · cada salida guarda su propio ajuste"
+            textSize = 13f
+            setTextColor(secondary)
         })
 
-        val presetNames = EqManager.presets.keys.toList()
+        // ----- Preajustes como chips, visibles sin abrir otro diálogo -----
+        container.addView(sectionTitle("Preajustes"))
+        val presetRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val presetScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(presetRow)
+        }
+        container.addView(presetScroll)
+
+        // ----- Bandas libres con su frecuencia real y valor en dB -----
+        container.addView(sectionTitle("Bandas"))
         val sliders = mutableListOf<SeekBar>()
+        val valueLabels = mutableListOf<TextView>()
         val (minMb, maxMb) = EqManager.bandRange()
         val range = (maxMb - minMb).coerceAtLeast(1)
 
-        fun refreshSliders() {
-            for (i in sliders.indices) {
-                sliders[i].progress = EqManager.getBandLevel(i) - minMb
-            }
-        }
+        fun dbLabel(levelMb: Int): String =
+            String.format("%+.1f dB", levelMb / 100f)
 
         for (band in 0 until EqManager.bandCount()) {
             val row = LinearLayout(context).apply {
@@ -58,53 +89,162 @@ object Dialogs {
             }
             row.addView(TextView(context).apply {
                 text = EqManager.bandFreqLabel(band)
-                width = 170
+                textSize = 13f
+                setTextColor(secondary)
+                layoutParams = LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.WRAP_CONTENT)
             })
+            val value = TextView(context).apply {
+                text = dbLabel(EqManager.getBandLevel(band))
+                textSize = 12f
+                gravity = Gravity.END
+                layoutParams = LinearLayout.LayoutParams(dp(58), LinearLayout.LayoutParams.WRAP_CONTENT)
+            }
             val seek = SeekBar(context).apply {
                 max = range
                 progress = EqManager.getBandLevel(band) - minMb
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                styleSeek(this)
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                        if (fromUser) EqManager.setBandLevel(context, band, progress + minMb)
+                        val level = progress + minMb
+                        value.text = dbLabel(level)
+                        // Respuesta inmediata: el cambio se escucha al mover.
+                        if (fromUser) EqManager.setBandLevel(context, band, level)
                     }
                     override fun onStartTrackingTouch(sb: SeekBar?) {}
                     override fun onStopTrackingTouch(sb: SeekBar?) {}
                 })
             }
             sliders.add(seek)
+            valueLabels.add(value)
             row.addView(seek)
+            row.addView(value)
             container.addView(row)
         }
 
-        val bassSwitch = Switch(context).apply {
-            text = "Refuerzo de bajos"
-            isChecked = EqManager.isBassBoostOn()
-            setOnCheckedChangeListener { _, checked -> EqManager.setBassBoost(context, checked) }
-        }
-        val virtSwitch = Switch(context).apply {
-            text = "Sonido envolvente (virtualizer)"
-            isChecked = EqManager.isVirtualizerOn()
-            setOnCheckedChangeListener { _, checked -> EqManager.setVirtualizer(context, checked) }
-        }
-        container.addView(bassSwitch)
-        container.addView(virtSwitch)
+        // ----- Efectos con intensidad real -----
+        container.addView(sectionTitle("Efectos"))
 
+        fun effectBlock(
+            title: String,
+            description: String,
+            initialStrength: Int,
+            defaultStrength: Int,
+            onStrength: (Int) -> Unit
+        ): Pair<Switch, SeekBar> {
+            val switch = Switch(context).apply {
+                text = title
+                textSize = 15f
+                isChecked = initialStrength > 0
+            }
+            container.addView(switch)
+            container.addView(TextView(context).apply {
+                text = description
+                textSize = 12f
+                setTextColor(secondary)
+                setPadding(dp(4), 0, 0, dp(2))
+            })
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val pct = TextView(context).apply {
+                text = "${initialStrength / 10}%"
+                textSize = 12f
+                gravity = Gravity.END
+                layoutParams = LinearLayout.LayoutParams(dp(44), LinearLayout.LayoutParams.WRAP_CONTENT)
+            }
+            val seek = SeekBar(context).apply {
+                max = 1000
+                progress = initialStrength
+                isEnabled = initialStrength > 0
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                styleSeek(this)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                        pct.text = "${progress / 10}%"
+                        if (fromUser) {
+                            onStrength(progress)
+                            if (switch.isChecked != (progress > 0)) {
+                                switch.isChecked = progress > 0
+                            }
+                        }
+                    }
+                    override fun onStartTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) {}
+                })
+            }
+            row.addView(seek)
+            row.addView(pct)
+            container.addView(row)
+            switch.setOnCheckedChangeListener { _, checked ->
+                seek.isEnabled = checked
+                if (checked && seek.progress == 0) {
+                    // Encender = intensidad notoria por defecto.
+                    val def = defaultStrength
+                    seek.progress = def
+                    onStrength(def)
+                } else if (!checked) {
+                    onStrength(0)
+                }
+            }
+            return switch to seek
+        }
+
+        val (bassSwitch, bassSeek) = effectBlock(
+            "Refuerzo de bajos",
+            "Amplifica los graves reales de la canción (no baja los agudos). " +
+                "Súbelo y el golpe de bajo se nota de inmediato.",
+            EqManager.getBassStrength(), 850
+        ) { EqManager.setBassStrength(context, it) }
+
+        val (virtSwitch, virtSeek) = effectBlock(
+            "Sonido envolvente",
+            "Abre el estéreo como si las bocinas estuvieran más separadas. " +
+                "Se nota más con audífonos.",
+            EqManager.getVirtualizerStrength(), 750
+        ) { EqManager.setVirtualizerStrength(context, it) }
+
+        fun refreshAll() {
+            for (i in sliders.indices) {
+                sliders[i].progress = EqManager.getBandLevel(i) - minMb
+                valueLabels[i].text = dbLabel(EqManager.getBandLevel(i))
+            }
+            bassSeek.progress = EqManager.getBassStrength()
+            bassSeek.isEnabled = EqManager.getBassStrength() > 0
+            bassSwitch.isChecked = EqManager.getBassStrength() > 0
+            virtSeek.progress = EqManager.getVirtualizerStrength()
+            virtSeek.isEnabled = EqManager.getVirtualizerStrength() > 0
+            virtSwitch.isChecked = EqManager.getVirtualizerStrength() > 0
+        }
+
+        for (name in EqManager.presets.keys) {
+            presetRow.addView(Button(context).apply {
+                text = name
+                isAllCaps = false
+                textSize = 13f
+                minWidth = 0
+                setPadding(dp(14), dp(6), dp(14), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) }
+                setBackgroundResource(R.drawable.bg_chip)
+                setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+                setOnClickListener {
+                    EqManager.applyPreset(context, name)
+                    refreshAll()
+                    Toast.makeText(context, "Preajuste: $name", Toast.LENGTH_SHORT).show()
+                }
+            })
+        }
+
+        val scroll = ScrollView(context).apply { addView(container) }
         AlertDialog.Builder(context)
             .setTitle("Ecualizador")
-            .setView(container)
-            .setNeutralButton("Preajustes") { _, _ ->
-                AlertDialog.Builder(context)
-                    .setTitle("Preajustes")
-                    .setItems(presetNames.toTypedArray()) { _, which ->
-                        EqManager.applyPreset(context, presetNames[which])
-                        Toast.makeText(context, "Preajuste: ${presetNames[which]}", Toast.LENGTH_SHORT).show()
-                    }
-                    .show()
-            }
+            .setView(scroll)
             .setPositiveButton("Listo", null)
             .show()
-        refreshSliders()
     }
 
     fun showSongDetails(context: Context, song: Song, db: Db) {
