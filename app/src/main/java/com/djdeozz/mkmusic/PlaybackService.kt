@@ -93,8 +93,16 @@ class PlaybackService : MediaSessionService() {
                 updateWidget()
             }
         })
-        mediaSession = MediaSession.Builder(this, player).build()
-        setMediaNotificationProvider(DefaultMediaNotificationProvider(this))
+        mediaSession = try {
+            MediaSession.Builder(this, player).build()
+        } catch (e: Exception) {
+            null
+        }
+        try {
+            setMediaNotificationProvider(DefaultMediaNotificationProvider(this))
+        } catch (e: Exception) {
+            // Sin notificación personalizada el servicio sigue funcionando.
+        }
         handler.post(tick)
     }
 
@@ -281,6 +289,14 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun updateWidget() {
+        try {
+            updateWidgetInternal()
+        } catch (e: Exception) {
+            // El widget nunca debe tumbar la reproducción.
+        }
+    }
+
+    private fun updateWidgetInternal() {
         val song = currentSong()
         getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE).edit()
             .putString(Prefs.WIDGET_TITLE, song?.title ?: "MkMusic")
@@ -324,8 +340,13 @@ class PlaybackService : MediaSessionService() {
         var currentQueueName: String = DEFAULT_QUEUE
 
         fun start(context: Context) {
-            val intent = Intent(context, PlaybackService::class.java)
-            androidx.core.content.ContextCompat.startForegroundService(context, intent)
+            try {
+                val intent = Intent(context, PlaybackService::class.java)
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
+            } catch (e: Exception) {
+                // Android puede rechazar el foreground service según el estado;
+                // que eso no tumbe la app.
+            }
         }
     }
 }

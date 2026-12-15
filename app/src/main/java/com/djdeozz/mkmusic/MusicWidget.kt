@@ -11,7 +11,11 @@ import android.widget.RemoteViews
 class MusicWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        for (id in ids) updateWidget(context, manager, id)
+        try {
+            for (id in ids) updateWidget(context, manager, id)
+        } catch (e: Exception) {
+            // Un fallo del widget no debe afectar a la app.
+        }
     }
 
     companion object {

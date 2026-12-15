@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item><shape android:shape="rectangle"><solid android:color="#2A2A3E"/><corners android:radius="8dp"/></shape></item>
-    <item android:drawable="@drawable/ic_note" android:width="48dp" android:height="48dp" android:gravity="center"/>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:startColor="#3A3A5E" android:endColor="#1B1B2F" android:angle="45" />
+            <corners android:radius="12dp" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/ic_note" android:width="56dp" android:height="56dp" android:gravity="center" />
 </layer-list>

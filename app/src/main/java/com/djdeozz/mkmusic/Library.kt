@@ -75,7 +75,7 @@ object Library {
             // Sin permiso o MediaStore vacío: se devuelve lo que haya.
         }
         // Aplicar datos editados por el usuario (override local).
-        val overrides = db.overrides()
+        val overrides = try { db.overrides() } catch (e: Exception) { emptyMap() }
         for (s in songs) {
             val o = overrides[s.id] ?: continue
             if (o.title.isNotEmpty()) s.title = o.title
@@ -84,6 +84,7 @@ object Library {
             if (o.genre.isNotEmpty()) s.genre = o.genre
             if (o.year != 0) s.year = o.year
         }
+        for (s in songs) s.refreshLowercase()
         return songs
     }
 
@@ -93,17 +94,17 @@ object Library {
     }
 
     fun sortSongs(songs: List<Song>, sortKey: String): List<Song> = when (sortKey) {
-        "artist" -> songs.sortedWith(compareBy({ it.artist.lowercase() }, { it.title.lowercase() }))
+        "artist" -> songs.sortedWith(compareBy({ it.artistLower }, { it.titleLower }))
         "date" -> songs.sortedByDescending { it.dateAdded }
         "duration" -> songs.sortedByDescending { it.durationMs }
-        else -> songs.sortedBy { it.title.lowercase() }
+        else -> songs.sortedBy { it.titleLower }
     }
 
     fun albums(songs: List<Song>): List<GroupInfo> =
         songs.groupBy { it.album }
             .map { (album, list) ->
                 GroupInfo(album, "${list.first().artist} • ${list.size} canciones",
-                    list.sortedBy { it.title.lowercase() }, R.drawable.ic_album)
+                    list.sortedBy { it.titleLower }, R.drawable.ic_album)
             }
             .sortedBy { it.title.lowercase() }
 
@@ -111,7 +112,7 @@ object Library {
         songs.groupBy { it.artist }
             .map { (artist, list) ->
                 GroupInfo(artist, "${list.size} canciones",
-                    list.sortedWith(compareBy({ it.album.lowercase() }, { it.title.lowercase() })),
+                    list.sortedWith(compareBy({ it.albumLower }, { it.titleLower })),
                     R.drawable.ic_person)
             }
             .sortedBy { it.title.lowercase() }
@@ -120,7 +121,7 @@ object Library {
         songs.groupBy { it.folder }
             .map { (folder, list) ->
                 GroupInfo(list.first().folderName, "$folder • ${list.size} canciones",
-                    list.sortedBy { it.title.lowercase() }, R.drawable.ic_folder)
+                    list.sortedBy { it.titleLower }, R.drawable.ic_folder)
             }
             .sortedBy { it.title.lowercase() }
 
@@ -132,7 +133,7 @@ object Library {
         val now = System.currentTimeMillis()
         val thirtyDays = 30L * 24 * 60 * 60 * 1000
 
-        val favoritos = songs.filter { it.id in favIds }.sortedBy { it.title.lowercase() }
+        val favoritos = songs.filter { it.id in favIds }.sortedBy { it.titleLower }
         val masEscuchadas = songs.filter { (stats[it.id]?.first ?: 0) > 0 }
             .sortedByDescending { stats[it.id]?.first ?: 0 }
         val recientes = songs.sortedByDescending { it.dateAdded }.take(100)
@@ -141,7 +142,7 @@ object Library {
         val olvidadas = songs.filter {
             val last = stats[it.id]?.second ?: 0L
             last == 0L || now - last > thirtyDays
-        }.sortedBy { it.title.lowercase() }
+        }.sortedBy { it.titleLower }
         val duplicadas = duplicates(songs)
 
         // byId queda disponible para futuras listas por id; se usa para validar favoritos.
@@ -158,7 +159,7 @@ object Library {
 
     fun duplicates(songs: List<Song>): List<Song> {
         val result = mutableListOf<Song>()
-        val byTitleArtist = songs.groupBy { it.title.lowercase().trim() + "|" + it.artist.lowercase().trim() }
+        val byTitleArtist = songs.groupBy { it.titleLower.trim() + "|" + it.artistLower.trim() }
         for ((_, group) in byTitleArtist) if (group.size > 1) result.addAll(group)
         val seen = result.map { it.id }.toMutableSet()
         val byDurSize = songs.filter { it.durationMs > 0 && it.sizeBytes > 0 }
@@ -166,7 +167,7 @@ object Library {
         for ((_, group) in byDurSize) {
             if (group.size > 1) for (s in group) if (seen.add(s.id)) result.add(s)
         }
-        return result.sortedBy { it.title.lowercase() }
+        return result.sortedBy { it.titleLower }
     }
 
     /** Busca letra .lrc o .txt junto al archivo de audio. */

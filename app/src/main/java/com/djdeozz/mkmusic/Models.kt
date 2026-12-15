@@ -16,13 +16,23 @@ data class Song(
     var genre: String = "",
     var year: Int = 0
 ) {
-    val folder: String
-        get() {
-            val idx = path.lastIndexOf('/')
-            return if (idx > 0) path.substring(0, idx) else "/"
-        }
-    val folderName: String
-        get() = folder.substringAfterLast('/').ifEmpty { folder }
+    // Calculados una sola vez: ordenar/agrupar miles de canciones no debe
+    // recalcular minúsculas ni rutas en cada comparación (eso trababa el A10).
+    val folder: String = run {
+        val idx = path.lastIndexOf('/')
+        if (idx > 0) path.substring(0, idx) else "/"
+    }
+    val folderName: String = folder.substringAfterLast('/').ifEmpty { folder }
+
+    var titleLower: String = title.lowercase()
+    var artistLower: String = artist.lowercase()
+    var albumLower: String = album.lowercase()
+
+    fun refreshLowercase() {
+        titleLower = title.lowercase()
+        artistLower = artist.lowercase()
+        albumLower = album.lowercase()
+    }
 }
 
 data class PlaylistInfo(val id: Long, var name: String, val songCount: Int = 0)

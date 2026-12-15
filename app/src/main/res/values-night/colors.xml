@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="text_secondary">#9AA3AF</color>
+    <color name="search_bg">#23232B</color>
+    <color name="divider">#2E2E38</color>
+</resources>

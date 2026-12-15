@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -27,6 +28,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
@@ -36,6 +38,50 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var db: Db
     private lateinit var recycler: RecyclerView
+    private lateinit var tvTitle: TextView
+    private lateinit var tvEmpty: TextView
+    private lateinit var tvCount: TextView
+    private lateinit var btnBack: ImageButton
+    private lateinit var btnNewPlaylist: Button
+    private lateinit var etSearch: EditText
+    private lateinit var miniPlayer: LinearLayout
+    private lateinit var miniCover: ImageView
+    private lateinit var miniTitle: TextView
+    private lateinit var miniArtist: TextView
+    private lateinit var miniPlay: ImageButton
+    private val tabButtons = mutableMapOf<Tab, Button>()
+
+    // Todo el trabajo pesado (MediaStore, SQLite, ordenar/agrupar) va en este
+    // hilo; el hilo principal solo pinta. Antes se hacía en el hilo principal
+    // y además dos veces al entrar (onCreate + onResume): por eso se trababa.
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private var loadGeneration = 0
+    private var refreshGeneration = 0
+    private var libraryLoaded = false
+    private var loadedSignature: String? = null
+    private var lastAccentKey: String? = null
+    private var lastMiniSongId: Long = Long.MIN_VALUE
+    private var lastMiniPlaying: Boolean? = null
+
+    private val songAdapter = SongAdapter(
+        onClick = { _, index ->
+            ensureService { service ->
+                service.playQueue(displayedSongs, index, detailTitle ?: PlaybackService.DEFAULT_QUEUE)
+                startActivity(Intent(this, PlayerActivity::class.java))
+            }
+        },
+        onLongClick = { song -> showSongOptions(song) }
+    )
+    private val groupAdapter = GroupAdapter(
+        onClick = { group ->
+            val row = displayedGroups.firstOrNull { it.group === group }
+            openDetail(group.title, group.songs, row?.playlistId)
+        },
+        onLongClick = { group ->
+            val row = displayedGroups.firstOrNull { it.group === group }
+            showGroupOptions(group, row?.playlistId)
+        }
+    )
     private var allSongs: List<Song> = emptyList()
     private var tab = Tab.SONGS
     private var detailTitle: String? = null
@@ -105,6 +151,25 @@ class MainActivity : AppCompatActivity() {
         db = Db(this)
         recycler = findViewById(R.id.recycler)
         recycler.layoutManager = LinearLayoutManager(this)
+        recycler.setHasFixedSize(true)
+        recycler.itemAnimator = null
+        recycler.setItemViewCacheSize(16)
+        tvTitle = findViewById(R.id.tvTitle)
+        tvEmpty = findViewById(R.id.tvEmpty)
+        tvCount = findViewById(R.id.tvCount)
+        btnBack = findViewById(R.id.btnBack)
+        btnNewPlaylist = findViewById(R.id.btnNewPlaylist)
+        etSearch = findViewById(R.id.etSearch)
+        miniPlayer = findViewById(R.id.miniPlayer)
+        miniCover = findViewById(R.id.miniCover)
+        miniTitle = findViewById(R.id.miniTitle)
+        miniArtist = findViewById(R.id.miniArtist)
+        miniPlay = findViewById(R.id.miniPlay)
+        tabButtons[Tab.SONGS] = findViewById(R.id.tabSongs)
+        tabButtons[Tab.ALBUMS] = findViewById(R.id.tabAlbums)
+        tabButtons[Tab.ARTISTS] = findViewById(R.id.tabArtists)
+        tabButtons[Tab.FOLDERS] = findViewById(R.id.tabFolders)
+        tabButtons[Tab.PLAYLISTS] = findViewById(R.id.tabPlaylists)
 
         findViewById<Button>(R.id.tabSongs).setOnClickListener { selectTab(Tab.SONGS) }
         findViewById<Button>(R.id.tabAlbums).setOnClickListener { selectTab(Tab.ALBUMS) }
@@ -119,13 +184,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSettings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
-        findViewById<Button>(R.id.btnNewPlaylist).setOnClickListener { createPlaylistDialog(null) }
-        findViewById<LinearLayout>(R.id.miniPlayer).setOnClickListener {
+        btnNewPlaylist.setOnClickListener { createPlaylistDialog(null) }
+        miniPlayer.setOnClickListener {
             if (PlaybackService.instance != null) {
                 startActivity(Intent(this, PlayerActivity::class.java))
             }
         }
-        findViewById<ImageButton>(R.id.miniPlay).setOnClickListener {
+        miniPlay.setOnClickListener {
             val service = PlaybackService.instance
             val pending = pendingResumeQueue
             when {
@@ -143,23 +208,30 @@ class MainActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.miniNext).setOnClickListener { PlaybackService.instance?.next() }
         findViewById<ImageButton>(R.id.miniPrev).setOnClickListener { PlaybackService.instance?.prev() }
 
-        findViewById<EditText>(R.id.etSearch).addTextChangedListener(object : TextWatcher {
-            override fun afterTextChanged(s: Editable?) { refresh() }
+        val searchRunnable = Runnable { refresh() }
+        etSearch.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) {
+                // Debounce: no refiltrar la biblioteca en cada tecla.
+                handler.removeCallbacks(searchRunnable)
+                handler.postDelayed(searchRunnable, 200)
+            }
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
         })
 
         requestPermissionsIfNeeded()
+        tvEmpty.text = "Cargando tu música…"
+        tvEmpty.visibility = View.VISIBLE
         reloadLibrary()
-        maybeResumeLastQueue()
     }
 
     override fun onResume() {
         super.onResume()
         handler.post(miniTick)
         applyAccent()
-        // Recargar por si cambiaron ajustes (filtros) o permisos.
-        reloadLibrary()
+        // Solo recargar si cambiaron ajustes/permisos; antes se recargaba
+        // toda la biblioteca en cada onResume (y otra vez en onCreate).
+        if (libraryLoaded && librarySignature() != loadedSignature) reloadLibrary()
     }
 
     override fun onPause() {
@@ -194,25 +266,63 @@ class MainActivity : AppCompatActivity() {
         reloadLibrary()
     }
 
-    private fun reloadLibrary() {
-        allSongs = Library.loadSongs(this, db)
-        refresh()
+    private fun librarySignature(): String {
+        val prefs = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        val audioPerm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+        val granted = ContextCompat.checkSelfPermission(this, audioPerm) ==
+            PackageManager.PERMISSION_GRANTED
+        return listOf(
+            prefs.getBoolean(Prefs.HIDE_SHORT, true),
+            prefs.getInt(Prefs.MIN_DURATION_SEC, 0),
+            granted
+        ).joinToString("|")
     }
 
-    private fun maybeResumeLastQueue() {
+    /** Carga la biblioteca fuera del hilo principal y pinta al terminar. */
+    private fun reloadLibrary() {
+        val generation = ++loadGeneration
+        val signature = librarySignature()
+        ioExecutor.execute {
+            // Arranque defensivo: si MediaStore/SQLite/cola restaurada fallan,
+            // la app abre igual (lista vacía) en vez de cerrarse.
+            val songs = try {
+                Library.loadSongs(applicationContext, db)
+            } catch (e: Exception) {
+                emptyList()
+            }
+            val resume = try {
+                computeResumeQueue(songs)
+            } catch (e: Exception) {
+                null
+            }
+            handler.post {
+                if (generation != loadGeneration || isFinishing) return@post
+                allSongs = songs
+                libraryLoaded = true
+                loadedSignature = signature
+                if (resume != null) {
+                    pendingResumeSongs = resume.first
+                    pendingResumeQueue = resume.second
+                }
+                tvCount.text = "${songs.size} canciones"
+                refresh()
+                updateMiniPlayer(force = true)
+            }
+        }
+    }
+
+    /** Cola anterior lista en el mini reproductor (sin arrancar el servicio). */
+    private fun computeResumeQueue(songs: List<Song>): Pair<List<Song>, QueueInfo>? {
         val prefs = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-        if (!prefs.getBoolean(Prefs.RESUME, true)) return
-        if (PlaybackService.instance != null && PlaybackService.queue.isNotEmpty()) return
-        val lastName = prefs.getString(Prefs.LAST_QUEUE, null) ?: return
-        val saved = db.queues().firstOrNull { it.name == lastName } ?: return
-        val byId = allSongs.associateBy { it.id }
-        val songs = saved.songIds.mapNotNull { byId[it] }
-        if (songs.isEmpty()) return
-        // No se arranca el servicio en pausa (Android puede tumbarlo): la cola
-        // queda lista en el mini reproductor y arranca al tocar play.
-        pendingResumeSongs = songs
-        pendingResumeQueue = saved
-        updateMiniPlayer()
+        if (!prefs.getBoolean(Prefs.RESUME, true)) return null
+        if (PlaybackService.instance != null && PlaybackService.queue.isNotEmpty()) return null
+        val lastName = prefs.getString(Prefs.LAST_QUEUE, null) ?: return null
+        val saved = db.queues().firstOrNull { it.name == lastName } ?: return null
+        val byId = songs.associateBy { it.id }
+        val queueSongs = saved.songIds.mapNotNull { byId[it] }
+        if (queueSongs.isEmpty()) return null
+        return queueSongs to saved
     }
 
     private fun ensureService(onReady: (PlaybackService) -> Unit) {
@@ -220,7 +330,12 @@ class MainActivity : AppCompatActivity() {
             onReady(it)
             return
         }
-        PlaybackService.start(this)
+        try {
+            PlaybackService.start(this)
+        } catch (e: Exception) {
+            Toast.makeText(this, "No se pudo iniciar el reproductor", Toast.LENGTH_LONG).show()
+            return
+        }
         var attempts = 0
         val poll = object : Runnable {
             override fun run() {
@@ -258,128 +373,151 @@ class MainActivity : AppCompatActivity() {
         refresh()
     }
 
-    private fun searchQuery(): String =
-        findViewById<EditText>(R.id.etSearch).text.toString().trim().lowercase()
+    private fun searchQuery(): String = etSearch.text.toString().trim().lowercase()
 
     private fun filterSongs(songs: List<Song>): List<Song> {
         val q = searchQuery()
         if (q.isEmpty()) return songs
         return songs.filter {
-            it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) ||
-                it.album.lowercase().contains(q)
+            it.titleLower.contains(q) || it.artistLower.contains(q) || it.albumLower.contains(q)
         }
     }
 
     private fun sortKey(): String =
         getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE).getString(Prefs.SORT, "title") ?: "title"
 
+    /**
+     * Calcula qué mostrar (ordenar/agrupar/consultar listas) en segundo plano
+     * y solo pinta el resultado en el hilo principal.
+     */
     private fun refresh() {
-        val titleView = findViewById<TextView>(R.id.tvTitle)
-        val back = findViewById<ImageButton>(R.id.btnBack)
-        val newPlaylistBtn = findViewById<Button>(R.id.btnNewPlaylist)
-        titleView.text = detailTitle ?: "MkMusic"
-        back.visibility = if (detailTitle != null) View.VISIBLE else View.GONE
-        newPlaylistBtn.visibility =
+        tvTitle.text = detailTitle ?: "MkMusic"
+        btnBack.visibility = if (detailTitle != null) View.VISIBLE else View.GONE
+        btnNewPlaylist.visibility =
             if (tab == Tab.PLAYLISTS && detailTitle == null) View.VISIBLE else View.GONE
         applyAccent()
+        if (!libraryLoaded) return
 
-        when {
-            detailTitle != null -> showSongs(filterSongs(detailSongs))
-            tab == Tab.SONGS -> showSongs(filterSongs(Library.sortSongs(allSongs, sortKey())))
-            tab == Tab.ALBUMS -> showGroups(Library.albums(allSongs).map { RowGroup(it) })
-            tab == Tab.ARTISTS -> showGroups(Library.artists(allSongs).map { RowGroup(it) })
-            tab == Tab.FOLDERS -> showGroups(Library.folders(allSongs).map { RowGroup(it) })
-            tab == Tab.PLAYLISTS -> {
-                val rows = mutableListOf<RowGroup>()
-                rows.addAll(Library.smartPlaylists(allSongs, db).map { RowGroup(it) })
-                val byId = allSongs.associateBy { it.id }
-                for (p in db.playlists()) {
-                    val songs = db.playlistSongIds(p.id).mapNotNull { byId[it] }
-                    rows.add(
-                        RowGroup(
-                            GroupInfo(p.name, "${songs.size} canciones", songs, R.drawable.ic_playlist),
-                            playlistId = p.id
+        val generation = ++refreshGeneration
+        val currentTab = tab
+        val currentDetail = detailTitle
+        val currentDetailSongs = detailSongs
+        val query = searchQuery()
+        val sort = sortKey()
+        val songsSnapshot = allSongs
+        ioExecutor.execute {
+            val result: Any = try { when {
+                currentDetail != null -> filterSongs(currentDetailSongs, query)
+                currentTab == Tab.SONGS -> filterSongs(Library.sortSongs(songsSnapshot, sort), query)
+                currentTab == Tab.ALBUMS -> Library.albums(songsSnapshot).map { RowGroup(it) }
+                currentTab == Tab.ARTISTS -> Library.artists(songsSnapshot).map { RowGroup(it) }
+                currentTab == Tab.FOLDERS -> Library.folders(songsSnapshot).map { RowGroup(it) }
+                else -> {
+                    val rows = mutableListOf<RowGroup>()
+                    rows.addAll(Library.smartPlaylists(songsSnapshot, db).map { RowGroup(it) })
+                    val byId = songsSnapshot.associateBy { it.id }
+                    for (p in db.playlists()) {
+                        val songs = db.playlistSongIds(p.id).mapNotNull { byId[it] }
+                        rows.add(
+                            RowGroup(
+                                GroupInfo(p.name, "${songs.size} canciones", songs, R.drawable.ic_playlist),
+                                playlistId = p.id
+                            )
                         )
-                    )
+                    }
+                    rows
                 }
-                showGroups(rows)
+            } } catch (e: Exception) {
+                emptyList<Song>()
             }
+            handler.post {
+                if (generation != refreshGeneration || isFinishing) return@post
+                @Suppress("UNCHECKED_CAST")
+                if (result is List<*> && (result.firstOrNull() is Song || currentDetail != null || currentTab == Tab.SONGS)) {
+                    showSongs(result as List<Song>)
+                } else {
+                    @Suppress("UNCHECKED_CAST")
+                    showGroups(result as List<RowGroup>, query)
+                }
+            }
+        }
+    }
+
+    private fun filterSongs(songs: List<Song>, query: String): List<Song> {
+        if (query.isEmpty()) return songs
+        return songs.filter {
+            it.titleLower.contains(query) || it.artistLower.contains(query) ||
+                it.albumLower.contains(query)
         }
     }
 
     private fun showSongs(songs: List<Song>) {
         displayedSongs = songs
-        findViewById<TextView>(R.id.tvEmpty).visibility =
-            if (songs.isEmpty()) View.VISIBLE else View.GONE
-        recycler.adapter = SongAdapter(songs,
-            onClick = { _, index ->
-                ensureService { service ->
-                    service.playQueue(displayedSongs, index, detailTitle ?: PlaybackService.DEFAULT_QUEUE)
-                    startActivity(Intent(this, PlayerActivity::class.java))
-                }
-            },
-            onLongClick = { song -> showSongOptions(song) })
+        tvEmpty.text = getString(R.string.sin_canciones)
+        tvEmpty.visibility = if (songs.isEmpty()) View.VISIBLE else View.GONE
+        if (recycler.adapter !== songAdapter) recycler.adapter = songAdapter
+        songAdapter.submit(songs)
+        songAdapter.setCurrentSongId(PlaybackService.instance?.currentSong()?.id ?: -1L)
     }
 
-    private fun showGroups(rows: List<RowGroup>) {
-        val q = searchQuery()
-        displayedGroups = if (q.isEmpty()) rows
-        else rows.filter { it.group.title.lowercase().contains(q) }
-        findViewById<TextView>(R.id.tvEmpty).visibility =
-            if (displayedGroups.isEmpty()) View.VISIBLE else View.GONE
-        recycler.adapter = GroupAdapter(displayedGroups.map { it.group },
-            onClick = { group ->
-                val row = displayedGroups.firstOrNull { it.group === group }
-                openDetail(group.title, group.songs, row?.playlistId)
-            },
-            onLongClick = { group ->
-                val row = displayedGroups.firstOrNull { it.group === group }
-                showGroupOptions(group, row?.playlistId)
-            })
+    private fun showGroups(rows: List<RowGroup>, query: String) {
+        displayedGroups = if (query.isEmpty()) rows
+        else rows.filter { it.group.title.lowercase().contains(query) }
+        tvEmpty.text = getString(R.string.sin_canciones)
+        tvEmpty.visibility = if (displayedGroups.isEmpty()) View.VISIBLE else View.GONE
+        if (recycler.adapter !== groupAdapter) recycler.adapter = groupAdapter
+        groupAdapter.submit(displayedGroups.map { it.group })
     }
 
     private fun applyAccent() {
         val prefs = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        val accentHex = prefs.getString(Prefs.ACCENT, "#E91E63")
+        val key = "$accentHex|$tab|$detailTitle"
+        if (key == lastAccentKey) return
+        lastAccentKey = key
         val accent = try {
-            Color.parseColor(prefs.getString(Prefs.ACCENT, "#E91E63"))
+            Color.parseColor(accentHex)
         } catch (e: Exception) {
             Color.parseColor("#E91E63")
         }
-        val tabs = mapOf(
-            Tab.SONGS to R.id.tabSongs, Tab.ALBUMS to R.id.tabAlbums,
-            Tab.ARTISTS to R.id.tabArtists, Tab.FOLDERS to R.id.tabFolders,
-            Tab.PLAYLISTS to R.id.tabPlaylists
-        )
-        for ((t, id) in tabs) {
-            val btn = findViewById<Button>(id)
+        for ((t, btn) in tabButtons) {
             if (t == tab && detailTitle == null) {
-                btn.setBackgroundColor(accent)
+                btn.backgroundTintList = ColorStateList.valueOf(accent)
                 btn.setTextColor(Color.WHITE)
             } else {
-                btn.setBackgroundColor(Color.TRANSPARENT)
+                btn.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
                 btn.setTextColor(accent)
             }
         }
     }
 
-    private fun updateMiniPlayer() {
+    private fun updateMiniPlayer(force: Boolean = false) {
         val service = PlaybackService.instance
         val pending = pendingResumeQueue
         val song = service?.currentSong()
-            ?: pending?.let { q -> pendingResumeSongs.getOrNull(q.index.coerceIn(0, pendingResumeSongs.lastIndex.coerceAtLeast(0))) }
-        val bar = findViewById<LinearLayout>(R.id.miniPlayer)
+            ?: pending?.let { q ->
+                pendingResumeSongs.getOrNull(
+                    q.index.coerceIn(0, pendingResumeSongs.lastIndex.coerceAtLeast(0))
+                )
+            }
         if (song == null) {
-            bar.visibility = View.GONE
+            if (miniPlayer.visibility != View.GONE) miniPlayer.visibility = View.GONE
+            lastMiniSongId = Long.MIN_VALUE
             return
         }
-        bar.visibility = View.VISIBLE
-        findViewById<TextView>(R.id.miniTitle).text = song.title
-        findViewById<TextView>(R.id.miniArtist).text = song.artist
-        CoverLoader.load(findViewById<ImageView>(R.id.miniCover), song.albumId)
-        findViewById<ImageButton>(R.id.miniPlay)
-            .setImageResource(
-                if (service?.player?.isPlaying == true) R.drawable.ic_pause else R.drawable.ic_play
-            )
+        val playing = service?.player?.isPlaying == true
+        if (!force && song.id == lastMiniSongId && playing == lastMiniPlaying &&
+            miniPlayer.visibility == View.VISIBLE
+        ) return
+        lastMiniSongId = song.id
+        lastMiniPlaying = playing
+        miniPlayer.visibility = View.VISIBLE
+        miniTitle.text = song.title
+        miniArtist.text = song.artist
+        // Thumbnail/portada de la canción actual en el mini reproductor.
+        CoverLoader.loadSong(miniCover, song, CoverLoader.THUMB_PX)
+        miniPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        songAdapter.setCurrentSongId(song.id)
     }
 
     // ---------- Opciones de canción / grupo ----------

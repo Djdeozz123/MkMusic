@@ -146,10 +146,14 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "mkmus
         readableDatabase.rawQuery("SELECT name, song_ids, idx, position_ms FROM queues ORDER BY name COLLATE NOCASE", null)
             .use { c ->
                 while (c.moveToNext()) {
-                    val arr = JSONArray(c.getString(1))
-                    val ids = mutableListOf<Long>()
-                    for (i in 0 until arr.length()) ids.add(arr.getLong(i))
-                    out.add(QueueInfo(c.getString(0), ids, c.getInt(2), c.getLong(3)))
+                    try {
+                        val arr = JSONArray(c.getString(1) ?: "[]")
+                        val ids = mutableListOf<Long>()
+                        for (i in 0 until arr.length()) ids.add(arr.getLong(i))
+                        out.add(QueueInfo(c.getString(0) ?: "", ids, c.getInt(2), c.getLong(3)))
+                    } catch (e: Exception) {
+                        // Cola corrupta: se ignora, no debe tumbar el arranque.
+                    }
                 }
             }
         return out

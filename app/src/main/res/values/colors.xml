@@ -6,4 +6,7 @@
     <color name="accent_purple">#9C27B0</color>
     <color name="accent_orange">#FF9800</color>
     <color name="icon_bg">#1B1B2F</color>
+    <color name="text_secondary">#6B7280</color>
+    <color name="search_bg">#EEF0F3</color>
+    <color name="divider">#E3E6EA</color>
 </resources>
