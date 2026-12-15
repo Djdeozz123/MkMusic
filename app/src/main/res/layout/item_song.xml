@@ -1,25 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Fila sobria: portada pequeña, título, artista, duración. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="72dp"
+    android:layout_height="64dp"
     android:background="?attr/selectableItemBackground"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingStart="8dp"
+    android:paddingStart="12dp"
     android:paddingEnd="4dp">
-
-    <View
-        android:id="@+id/playingBar"
-        android:layout_width="4dp"
-        android:layout_height="40dp"
-        android:background="@color/accent_default"
-        android:visibility="invisible" />
 
     <ImageView
         android:id="@+id/ivCover"
-        android:layout_width="54dp"
-        android:layout_height="54dp"
-        android:layout_marginStart="8dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:background="@drawable/bg_cover_round"
         android:clipToOutline="true"
         android:contentDescription="Carátula"
@@ -29,7 +22,7 @@
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="14dp"
+        android:layout_marginStart="12dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -40,7 +33,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="?attr/colorOnSurface"
-            android:textSize="16sp" />
+            android:textSize="15sp" />
 
         <TextView
             android:id="@+id/tvSongArtist"
@@ -53,11 +46,18 @@
             android:textSize="13sp" />
     </LinearLayout>
 
+    <View
+        android:id="@+id/playingBar"
+        android:layout_width="6dp"
+        android:layout_height="6dp"
+        android:layout_marginHorizontal="8dp"
+        android:background="@drawable/bg_dot"
+        android:visibility="invisible" />
+
     <TextView
         android:id="@+id/tvDuration"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
         android:textColor="@color/text_secondary"
         android:textSize="13sp" />
 
@@ -67,5 +67,6 @@
         android:layout_height="48dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="Más opciones"
+        android:padding="8dp"
         android:src="@drawable/ic_more" />
 </LinearLayout>

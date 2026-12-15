@@ -2,8 +2,8 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
-            <gradient android:startColor="#3A3A5E" android:endColor="#1B1B2F" android:angle="45" />
-            <corners android:radius="12dp" />
+            <solid android:color="#37474F" />
+            <corners android:radius="6dp" />
         </shape>
     </item>
     <item android:drawable="@drawable/ic_note" android:width="56dp" android:height="56dp" android:gravity="center" />

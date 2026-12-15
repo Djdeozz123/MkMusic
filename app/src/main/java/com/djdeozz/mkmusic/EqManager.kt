@@ -29,6 +29,7 @@ object EqManager {
     )
 
     fun routeKey(context: Context): String {
+      try {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         if (Build.VERSION.SDK_INT >= 23) {
             val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
@@ -53,6 +54,9 @@ object EqManager {
         @Suppress("DEPRECATION")
         if (am.isWiredHeadsetOn) return "wired"
         return "speaker"
+      } catch (e: Throwable) {
+        return "speaker"
+      }
     }
 
     fun routeLabel(key: String): String = when (key) {
@@ -61,24 +65,42 @@ object EqManager {
         else -> "Altavoz"
     }
 
+    /** true solo si el usuario ya guardó algún ajuste de EQ no plano. */
+    fun hasSavedSettings(context: Context): Boolean {
+        return try {
+            val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+            for (route in listOf("speaker", "wired", "bluetooth")) {
+                if (prefs.getBoolean("eq_bass_$route", false)) return true
+                if (prefs.getBoolean("eq_virt_$route", false)) return true
+                val levels = prefs.getString("eq_levels_$route", null)
+                if (levels != null && levels.split(",").any { (it.toIntOrNull() ?: 0) != 0 }) return true
+            }
+            false
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
     @Synchronized
     fun attach(context: Context, audioSessionId: Int) {
-        if (audioSessionId == 0) return
-        if (sessionId == audioSessionId && equalizer != null) {
-            applySaved(context)
-            return
-        }
-        release()
-        sessionId = audioSessionId
+        // Nunca debe tumbar la reproducción: cada efecto se crea por
+        // separado (en algunos Samsung uno puede fallar y los demás no),
+        // y todo el método va protegido.
         try {
-            equalizer = Equalizer(0, audioSessionId).apply { enabled = true }
-            bassBoost = BassBoost(0, audioSessionId).apply { enabled = false }
-            virtualizer = Virtualizer(0, audioSessionId).apply { enabled = false }
-        } catch (e: Exception) {
-            equalizer = null; bassBoost = null; virtualizer = null
-            return
+            if (audioSessionId == 0) return
+            if (sessionId == audioSessionId && equalizer != null) {
+                applySaved(context)
+                return
+            }
+            release()
+            sessionId = audioSessionId
+            equalizer = try { Equalizer(0, audioSessionId).apply { enabled = true } } catch (e: Throwable) { null }
+            bassBoost = try { BassBoost(0, audioSessionId).apply { enabled = false } } catch (e: Throwable) { null }
+            virtualizer = try { Virtualizer(0, audioSessionId).apply { enabled = false } } catch (e: Throwable) { null }
+            applySaved(context)
+        } catch (e: Throwable) {
+            // Sin ecualizador la música sigue sonando igual.
         }
-        applySaved(context)
     }
 
     fun bandCount(): Int = equalizer?.numberOfBands?.toInt() ?: 5
@@ -145,6 +167,7 @@ object EqManager {
     }
 
     private fun applySaved(context: Context) {
+      try {
         val eq = equalizer ?: return
         val route = routeKey(context)
         val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
@@ -157,6 +180,7 @@ object EqManager {
         }
         try { bassBoost?.enabled = prefs.getBoolean("eq_bass_$route", false) } catch (e: Exception) { }
         try { virtualizer?.enabled = prefs.getBoolean("eq_virt_$route", false) } catch (e: Exception) { }
+      } catch (e: Throwable) { }
     }
 
     /** Llamar cuando cambia la salida de audio para cargar su ecualizador. */

@@ -88,9 +88,9 @@ object CoverLoader {
         executor.execute {
             val bmp = try {
                 decode(appContext)
-            } catch (e: Exception) {
-                null
-            } catch (e: OutOfMemoryError) {
+            } catch (e: Throwable) {
+                // Incluye OutOfMemoryError: una portada gigante jamás debe
+                // tumbar la app; se muestra el placeholder y ya.
                 null
             }
             if (bmp != null) cache.put(key, bmp)
@@ -115,11 +115,34 @@ object CoverLoader {
             if (Build.VERSION.SDK_INT >= 29) {
                 context.contentResolver.loadThumbnail(uri, Size(targetPx, targetPx), null)
             } else {
-                context.contentResolver.openInputStream(uri)?.use { decodeSampled(it.readBytes(), targetPx) }
+                // Android 9: decodificar desde el stream en dos pasadas
+                // (límites + muestreo). Antes se hacía readBytes() completo:
+                // una portada de varios MB entraba entera a memoria y podía
+                // matar la app en un A10.
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sampleFor(bounds.outWidth, bounds.outHeight, targetPx)
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, opts)
+                }
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             null
         }
+    }
+
+    private fun sampleFor(width: Int, height: Int, targetPx: Int): Int {
+        var sample = 1
+        while (width / (sample * 2) >= targetPx && height / (sample * 2) >= targetPx) {
+            sample *= 2
+        }
+        return sample
     }
 
     private fun decodeEmbeddedArt(context: Context, song: Song, targetPx: Int): Bitmap? {
@@ -127,8 +150,11 @@ object CoverLoader {
         return try {
             retriever.setDataSource(context, song.uri)
             val bytes = retriever.embeddedPicture ?: return null
+            // Portadas incrustadas absurdamente grandes se ignoran: no vale
+            // la pena arriesgar un OOM por una imagen.
+            if (bytes.size > 6 * 1024 * 1024) return null
             decodeSampled(bytes, targetPx)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             null
         } finally {
             try {
@@ -144,12 +170,7 @@ object CoverLoader {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= targetPx &&
-            bounds.outHeight / (sample * 2) >= targetPx
-        ) {
-            sample *= 2
-        }
+        val sample = sampleFor(bounds.outWidth, bounds.outHeight, targetPx)
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.RGB_565

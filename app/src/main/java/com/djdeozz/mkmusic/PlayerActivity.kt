@@ -13,7 +13,6 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ScrollView
@@ -36,7 +35,6 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var btnShuffle: ImageButton
     private lateinit var btnRepeat: ImageButton
     private lateinit var btnFav: ImageButton
-    private lateinit var btnSpeed: Button
     private lateinit var seekBar: SeekBar
     private lateinit var tvPos: TextView
     private lateinit var tvDur: TextView
@@ -50,7 +48,6 @@ class PlayerActivity : AppCompatActivity() {
     private var shownPlaying: Boolean? = null
     private var shownShuffle: Boolean? = null
     private var shownRepeat: Int = -1
-    private var shownSpeed: Float = -1f
     private var shownLyricsLine: Int = Int.MIN_VALUE
     private val handler = Handler(Looper.getMainLooper())
     private var seeking = false
@@ -60,7 +57,9 @@ class PlayerActivity : AppCompatActivity() {
 
     private val tick = object : Runnable {
         override fun run() {
-            refresh()
+            // El tick jamás debe tumbar la pantalla: si algo falla al
+            // pintar, se ignora ese ciclo y se sigue.
+            try { refresh() } catch (e: Throwable) { }
             handler.postDelayed(this, 500)
         }
     }
@@ -77,7 +76,6 @@ class PlayerActivity : AppCompatActivity() {
         btnShuffle = findViewById(R.id.btnShuffle)
         btnRepeat = findViewById(R.id.btnRepeat)
         btnFav = findViewById(R.id.btnFav)
-        btnSpeed = findViewById(R.id.btnSpeed)
         seekBar = findViewById(R.id.seekBar)
         tvPos = findViewById(R.id.tvPos)
         tvDur = findViewById(R.id.tvDur)
@@ -88,57 +86,67 @@ class PlayerActivity : AppCompatActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
 
+        // Si el servicio aún no existe (o murió), la pantalla NO se cierra:
+        // antes hacía finish() y parecía que la app te sacaba. Se muestra
+        // el reproductor vacío y el tick recoge el servicio cuando exista.
+        findViewById<TextView>(R.id.tvQueueName).text = PlaybackService.currentQueueName
+        findViewById<ImageButton>(R.id.btnBackPlayer).setOnClickListener { finish() }
         val service = PlaybackService.instance
         if (service == null) {
-            Toast.makeText(this, "No hay nada reproduciéndose", Toast.LENGTH_SHORT).show()
-            finish()
-            return
+            tvPlayerTitle.text = "MkMusic"
+            tvPlayerArtist.text = "No hay nada reproduciéndose"
+            PlaybackService.start(this)
         }
 
-        btnPlay.setOnClickListener { service.toggle() }
-        findViewById<ImageButton>(R.id.btnNext).setOnClickListener { service.next() }
-        findViewById<ImageButton>(R.id.btnPrev).setOnClickListener { service.prev() }
+        btnPlay.setOnClickListener { svc()?.toggle() }
+        findViewById<ImageButton>(R.id.btnNext).setOnClickListener { svc()?.next() }
+        findViewById<ImageButton>(R.id.btnPrev).setOnClickListener { svc()?.prev() }
         btnShuffle.setOnClickListener {
-            service.player.shuffleModeEnabled = !service.player.shuffleModeEnabled
+            val svc = svc() ?: return@setOnClickListener
+            try { svc.player.shuffleModeEnabled = !svc.player.shuffleModeEnabled } catch (e: Throwable) { }
             refresh()
         }
         btnRepeat.setOnClickListener {
-            service.player.repeatMode = when (service.player.repeatMode) {
-                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                else -> Player.REPEAT_MODE_OFF
-            }
+            val svc = svc() ?: return@setOnClickListener
+            try {
+                svc.player.repeatMode = when (svc.player.repeatMode) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                    else -> Player.REPEAT_MODE_OFF
+                }
+            } catch (e: Throwable) { }
             refresh()
         }
         btnFav.setOnClickListener {
-            val song = service.currentSong() ?: return@setOnClickListener
-            val fav = !db.isFavorite(song.id)
-            db.setFavorite(song.id, fav)
-            btnFav.setImageResource(if (fav) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
-            Toast.makeText(this, if (fav) "Agregada a Favoritos" else "Quitada de Favoritos", Toast.LENGTH_SHORT).show()
+            // Favorito protegido: un fallo de SQLite no cierra el reproductor.
+            try {
+                val song = svc()?.currentSong() ?: return@setOnClickListener
+                val fav = !db.isFavorite(song.id)
+                db.setFavorite(song.id, fav)
+                btnFav.setImageResource(if (fav) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+                Toast.makeText(this, if (fav) "Agregada a Favoritos" else "Quitada de Favoritos", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) {
+                Toast.makeText(this, "No se pudo guardar el favorito", Toast.LENGTH_SHORT).show()
+            }
         }
-        btnSpeed.setOnClickListener { showSpeedDialog(service) }
-        findViewById<Button>(R.id.btnAB).setOnClickListener {
-            val msg = service.toggleAB()
-            val info = findViewById<TextView>(R.id.tvABInfo)
-            info.text = msg
-            info.visibility = if (msg.isEmpty()) View.GONE else View.VISIBLE
+        findViewById<ImageButton>(R.id.btnSleep).setOnClickListener {
+            svc()?.let { showSleepDialog(it) }
         }
-        findViewById<ImageButton>(R.id.btnSleep).setOnClickListener { showSleepDialog(service) }
-        findViewById<ImageButton>(R.id.btnQueue).setOnClickListener { showQueueDialog(service) }
-        findViewById<Button>(R.id.btnLyrics).setOnClickListener {
+        findViewById<ImageButton>(R.id.btnQueue).setOnClickListener {
+            svc()?.let { showQueueDialog(it) }
+        }
+        findViewById<ImageButton>(R.id.btnLyrics).setOnClickListener {
             lyricsVisible = !lyricsVisible
             findViewById<ScrollView>(R.id.lyricsScroll).visibility =
                 if (lyricsVisible) View.VISIBLE else View.GONE
-            if (lyricsVisible) loadLyrics(service)
+            if (lyricsVisible) svc()?.let { loadLyrics(it) }
         }
-        findViewById<Button>(R.id.btnEqPlayer).setOnClickListener { Dialogs.showEqualizer(this) }
-        findViewById<Button>(R.id.btnShare).setOnClickListener {
-            service.currentSong()?.let { Dialogs.shareSong(this, it) }
+        findViewById<ImageButton>(R.id.btnEqPlayer).setOnClickListener {
+            try { Dialogs.showEqualizer(this) } catch (e: Throwable) {
+                Toast.makeText(this, "El ecualizador no está disponible en este teléfono", Toast.LENGTH_LONG).show()
+            }
         }
-        findViewById<Button>(R.id.btnDetails).setOnClickListener {
-            service.currentSong()?.let { Dialogs.showSongDetails(this, it, db) }
-        }
+        findViewById<ImageButton>(R.id.btnMorePlayer).setOnClickListener { showMoreOptions() }
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -149,9 +157,44 @@ class PlayerActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(sb: SeekBar?) { seeking = true }
             override fun onStopTrackingTouch(sb: SeekBar?) {
                 seeking = false
-                service.player.seekTo((sb?.progress ?: 0).toLong())
+                try { svc()?.player?.seekTo((sb?.progress ?: 0).toLong()) } catch (e: Throwable) { }
             }
         })
+    }
+
+    private fun svc(): PlaybackService? = PlaybackService.instance
+
+    /** Velocidad, A-B, compartir y detalles: discretos, en un solo menú. */
+    private fun showMoreOptions() {
+        val service = svc() ?: return
+        val speedLabel = try { String.format("%.2fx", service.speed()) } catch (e: Throwable) { "1.00x" }
+        val options = arrayOf(
+            "Velocidad ($speedLabel)", "Repetir tramo A-B", "Compartir", "Detalles"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(service.currentSong()?.title ?: "MkMusic")
+            .setItems(options) { _, which ->
+                try {
+                    when (which) {
+                        0 -> showSpeedDialog(service)
+                        1 -> {
+                            val msg = service.toggleAB()
+                            val info = findViewById<TextView>(R.id.tvABInfo)
+                            info.text = msg
+                            info.visibility = if (msg.isEmpty()) View.GONE else View.VISIBLE
+                        }
+                        2 -> service.currentSong()?.let { Dialogs.shareSong(this, it) }
+                        3 -> service.currentSong()?.let { Dialogs.showSongDetails(this, it, db) }
+                    }
+                } catch (e: Throwable) { }
+            }
+            .show()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(tick)
+        try { ioExecutor.shutdownNow() } catch (e: Throwable) { }
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -181,7 +224,7 @@ class PlayerActivity : AppCompatActivity() {
                 ivBigCover.tag = "none"
                 ivBigCover.setImageResource(R.drawable.cover_placeholder)
             }
-            val fav = song != null && db.isFavorite(song.id)
+            val fav = try { song != null && db.isFavorite(song.id) } catch (e: Throwable) { false }
             btnFav.setImageResource(if (fav) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
             shownLyricsLine = Int.MIN_VALUE
         }
@@ -201,12 +244,6 @@ class PlayerActivity : AppCompatActivity() {
                 else -> { btnRepeat.setImageResource(R.drawable.ic_repeat); btnRepeat.alpha = 0.4f }
             }
         }
-        val speed = service.speed()
-        if (speed != shownSpeed) {
-            shownSpeed = speed
-            btnSpeed.text = String.format("%.2fx", speed)
-        }
-
         val dur = player.duration.coerceAtLeast(0)
         val pos = player.currentPosition.coerceAtLeast(0)
         if (!seeking) {
@@ -228,9 +265,10 @@ class PlayerActivity : AppCompatActivity() {
         val song = service.currentSong() ?: return
         lyricsSongId = song.id
         tvLyrics.text = "Buscando la letra…"
+        try {
         ioExecutor.execute {
-            val file = Library.lyricsFile(song)
-            val lines = if (file == null) null else Lyrics.parse(file)
+            val file = try { Library.lyricsFile(song) } catch (e: Throwable) { null }
+            val lines = if (file == null) null else try { Lyrics.parse(file) } catch (e: Throwable) { emptyList() }
             handler.post {
                 if (lyricsSongId != song.id || isFinishing) return@post
                 when {
@@ -252,6 +290,9 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
         }
+        } catch (e: Throwable) {
+            tvLyrics.text = "No se pudo leer la letra."
+        }
     }
 
     private fun highlightLyrics(positionMs: Long) {
@@ -269,7 +310,7 @@ class PlayerActivity : AppCompatActivity() {
             builder.append(lyricsLines[i].text).append("\n")
             if (i == current) {
                 builder.setSpan(
-                    ForegroundColorSpan(Color.parseColor("#E91E63")),
+                    ForegroundColorSpan(Color.parseColor("#0F766E")),
                     start, builder.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
                 builder.setSpan(

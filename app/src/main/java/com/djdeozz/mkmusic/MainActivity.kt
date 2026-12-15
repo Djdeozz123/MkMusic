@@ -471,23 +471,24 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyAccent() {
         val prefs = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-        val accentHex = prefs.getString(Prefs.ACCENT, "#E91E63")
+        val accentHex = prefs.getString(Prefs.ACCENT, "#0F766E")
         val key = "$accentHex|$tab|$detailTitle"
         if (key == lastAccentKey) return
         lastAccentKey = key
         val accent = try {
             Color.parseColor(accentHex)
         } catch (e: Exception) {
-            Color.parseColor("#E91E63")
+            Color.parseColor("#0F766E")
         }
+        // Pestañas de texto simples: la activa en acento y negrita,
+        // las demás en gris. Sin píldoras ni fondos.
+        val secondary = try {
+            androidx.core.content.ContextCompat.getColor(this, R.color.text_secondary)
+        } catch (e: Throwable) { Color.GRAY }
         for ((t, btn) in tabButtons) {
-            if (t == tab && detailTitle == null) {
-                btn.backgroundTintList = ColorStateList.valueOf(accent)
-                btn.setTextColor(Color.WHITE)
-            } else {
-                btn.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
-                btn.setTextColor(accent)
-            }
+            val active = t == tab && detailTitle == null
+            btn.setTextColor(if (active) accent else secondary)
+            btn.setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         }
     }
 

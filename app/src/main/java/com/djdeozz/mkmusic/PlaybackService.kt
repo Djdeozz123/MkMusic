@@ -1,7 +1,13 @@
 package com.djdeozz.mkmusic
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -64,6 +70,15 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // CRÍTICO: el servicio se arranca con startForegroundService(), y
+        // Android exige llamar startForeground() en ~5 s o MATA la app
+        // (ForegroundServiceDidNotStartInTime). Media3 solo lo llama cuando
+        // logra publicar su notificación; si la portada tarda o la
+        // reproducción no arranca, la app se cerraba sola al poner una
+        // canción. Por eso aquí se pasa a primer plano de inmediato con una
+        // notificación simple; Media3 la reemplaza después con la suya
+        // (mismo id 1001 que usa DefaultMediaNotificationProvider).
+        startForegroundNow()
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -84,9 +99,30 @@ class PlaybackService : MediaSessionService() {
                 updateWidget()
             }
 
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                // Un archivo dañado o sin permiso no debe tumbar la app:
+                // se salta a la siguiente si existe.
+                try {
+                    if (player.hasNextMediaItem()) {
+                        player.seekToNextMediaItem()
+                        player.prepare()
+                        player.play()
+                    }
+                } catch (e: Throwable) { }
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
-                    try { EqManager.attach(this@PlaybackService, player.audioSessionId) } catch (e: Exception) { }
+                    // El ecualizador NO se toca al reproducir salvo que el
+                    // usuario ya tenga ajustes guardados: crear efectos de
+                    // audio (Equalizer/BassBoost/Virtualizer) en cada play
+                    // es riesgoso en algunos Samsung y no hace falta si el
+                    // EQ está plano. Se crea al abrir el diálogo de EQ.
+                    try {
+                        if (EqManager.hasSavedSettings(this@PlaybackService)) {
+                            EqManager.attach(this@PlaybackService, player.audioSessionId)
+                        }
+                    } catch (e: Throwable) { }
                 } else {
                     saveCurrentQueue()
                 }
@@ -127,11 +163,9 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         saveCurrentQueue()
         handler.removeCallbacks(tick)
-        mediaSession?.run {
-            player.release()
-            release()
-        }
+        try { mediaSession?.release() } catch (e: Throwable) { }
         mediaSession = null
+        try { if (::player.isInitialized) player.release() } catch (e: Throwable) { }
         EqManager.release()
         if (instance === this) instance = null
         super.onDestroy()
@@ -145,7 +179,7 @@ class PlaybackService : MediaSessionService() {
         autoplay: Boolean = true,
         startPositionMs: Long = 0L
     ) {
-        if (songs.isEmpty()) return
+        if (songs.isEmpty() || !::player.isInitialized) return
         queue = songs.toMutableList()
         currentQueueName = queueName
         val items = queue.map { mediaItemFor(it) }
@@ -316,7 +350,11 @@ class PlaybackService : MediaSessionService() {
             .setTitle(song.title)
             .setArtist(song.artist)
             .setAlbumTitle(song.album)
-            .setArtworkUri(Library.albumArtUri(song.albumId))
+            // SIN setArtworkUri a propósito: el proveedor de notificación de
+            // Media3 decodifica esa imagen a tamaño completo para la
+            // notificación, y una portada grande puede agotar la memoria
+            // (OOM) en un A10 justo al reproducir. La portada se sigue
+            // viendo dentro de la app con CoverLoader (reducida).
             .setExtras(extras)
             .build()
         return MediaItem.Builder()
@@ -324,6 +362,45 @@ class PlaybackService : MediaSessionService() {
             .setUri(song.uri)
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    private fun startForegroundNow() {
+        try {
+            val channelId = "mkmusic_playback"
+            if (Build.VERSION.SDK_INT >= 26) {
+                val nm = getSystemService(NotificationManager::class.java)
+                if (nm.getNotificationChannel(channelId) == null) {
+                    nm.createNotificationChannel(
+                        NotificationChannel(
+                            channelId, "Reproducción", NotificationManager.IMPORTANCE_LOW
+                        ).apply { setShowBadge(false) }
+                    )
+                }
+            }
+            val openIntent = PendingIntent.getActivity(
+                this, 0, Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification: Notification =
+                if (Build.VERSION.SDK_INT >= 26) {
+                    Notification.Builder(this, channelId)
+                } else {
+                    @Suppress("DEPRECATION") Notification.Builder(this)
+                }.setContentTitle("MkMusic")
+                    .setContentText("Reproduciendo música")
+                    .setSmallIcon(R.drawable.ic_note)
+                    .setContentIntent(openIntent)
+                    .setOngoing(true)
+                    .build()
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(1001, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(1001, notification)
+            }
+        } catch (e: Throwable) {
+            // Si el sistema rechaza el primer plano, que al menos no tumbe
+            // la app en este punto; Media3 intentará con su notificación.
+        }
     }
 
     companion object {

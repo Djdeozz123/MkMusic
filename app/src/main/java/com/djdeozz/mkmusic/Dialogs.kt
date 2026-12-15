@@ -16,6 +16,14 @@ import java.io.File
 object Dialogs {
 
     fun showEqualizer(context: Context) {
+      try {
+        showEqualizerInternal(context)
+      } catch (e: Throwable) {
+        Toast.makeText(context, "El ecualizador no está disponible en este teléfono", Toast.LENGTH_LONG).show()
+      }
+    }
+
+    private fun showEqualizerInternal(context: Context) {
         val service = PlaybackService.instance
         if (service == null || service.player.audioSessionId == 0) {
             Toast.makeText(context, "Reproduce una canción primero para usar el ecualizador", Toast.LENGTH_LONG).show()

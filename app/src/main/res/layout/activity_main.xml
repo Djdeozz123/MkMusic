@@ -1,27 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Interfaz sencilla y plana, estructura tipo Musicolet: encabezado simple,
+     pestañas de texto, lista limpia y mini reproductor pegado abajo.
+     Sin tarjetas, sin sombras caras: fluido en gama baja. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?attr/colorSurface"
     android:orientation="vertical">
 
-    <!-- Encabezado -->
+    <!-- Encabezado simple -->
     <LinearLayout
-        android:id="@+id/toolbar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="56dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingTop="14dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="4dp">
+        android:paddingStart="8dp"
+        android:paddingEnd="4dp">
 
         <ImageButton
             android:id="@+id/btnBack"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Atrás"
             android:src="@drawable/ic_back"
@@ -30,6 +29,7 @@
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -41,7 +41,7 @@
                 android:maxLines="1"
                 android:text="@string/app_name"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="24sp"
+                android:textSize="20sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -49,38 +49,40 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
         </LinearLayout>
 
         <Button
             android:id="@+id/btnSort"
-            style="?attr/materialButtonOutlinedStyle"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:minWidth="0dp"
+            android:paddingHorizontal="10dp"
             android:text="@string/ordenar"
-            android:textSize="13sp"
-            app:cornerRadius="20dp" />
+            android:textAllCaps="false"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="14sp" />
 
         <Button
             android:id="@+id/btnQueues"
-            style="?attr/materialButtonOutlinedStyle"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:layout_marginStart="6dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:minWidth="0dp"
+            android:paddingHorizontal="10dp"
             android:text="@string/colas"
-            android:textSize="13sp"
-            app:cornerRadius="20dp" />
+            android:textAllCaps="false"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="14sp" />
     </LinearLayout>
 
-    <!-- Buscador -->
+    <!-- Buscador simple -->
     <EditText
         android:id="@+id/etSearch"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="44dp"
         android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="8dp"
         android:background="@drawable/bg_search"
         android:drawableStart="@drawable/ic_search"
         android:drawablePadding="10dp"
@@ -88,11 +90,11 @@
         android:imeOptions="actionSearch"
         android:inputType="text"
         android:maxLines="1"
-        android:paddingHorizontal="16dp"
+        android:paddingHorizontal="14dp"
         android:textColor="?attr/colorOnSurface"
         android:textSize="15sp" />
 
-    <!-- Pestañas -->
+    <!-- Pestañas de texto simples -->
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -103,19 +105,20 @@
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="10dp">
+            android:paddingHorizontal="8dp">
 
-            <Button android:id="@+id/tabSongs" android:layout_width="wrap_content" android:layout_height="38dp" android:minWidth="0dp" android:paddingHorizontal="16dp" android:text="@string/canciones" android:textAllCaps="false" android:textSize="14sp" app:cornerRadius="19dp" />
-            <Button android:id="@+id/tabAlbums" android:layout_width="wrap_content" android:layout_height="38dp" android:minWidth="0dp" android:paddingHorizontal="16dp" android:text="@string/albumes" android:textAllCaps="false" android:textSize="14sp" app:cornerRadius="19dp" />
-            <Button android:id="@+id/tabArtists" android:layout_width="wrap_content" android:layout_height="38dp" android:minWidth="0dp" android:paddingHorizontal="16dp" android:text="@string/artistas" android:textAllCaps="false" android:textSize="14sp" app:cornerRadius="19dp" />
-            <Button android:id="@+id/tabFolders" android:layout_width="wrap_content" android:layout_height="38dp" android:minWidth="0dp" android:paddingHorizontal="16dp" android:text="@string/carpetas" android:textAllCaps="false" android:textSize="14sp" app:cornerRadius="19dp" />
-            <Button android:id="@+id/tabPlaylists" android:layout_width="wrap_content" android:layout_height="38dp" android:minWidth="0dp" android:paddingHorizontal="16dp" android:text="@string/listas" android:textAllCaps="false" android:textSize="14sp" app:cornerRadius="19dp" />
-            <Button android:id="@+id/btnEq" style="?attr/materialButtonOutlinedStyle" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginStart="10dp" android:minWidth="0dp" android:text="@string/ecualizador" android:textAllCaps="false" android:textSize="13sp" app:cornerRadius="19dp" />
-            <Button android:id="@+id/btnBackup" style="?attr/materialButtonOutlinedStyle" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginStart="6dp" android:minWidth="0dp" android:text="@string/respaldo" android:textAllCaps="false" android:textSize="13sp" app:cornerRadius="19dp" />
-            <Button android:id="@+id/btnSettings" style="?attr/materialButtonOutlinedStyle" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginStart="6dp" android:minWidth="0dp" android:text="@string/ajustes" android:textAllCaps="false" android:textSize="13sp" app:cornerRadius="19dp" />
+            <Button android:id="@+id/tabSongs" android:layout_width="wrap_content" android:layout_height="46dp" android:background="?attr/selectableItemBackgroundBorderless" android:minWidth="0dp" android:paddingHorizontal="14dp" android:text="@string/canciones" android:textAllCaps="false" android:textSize="15sp" />
+            <Button android:id="@+id/tabAlbums" android:layout_width="wrap_content" android:layout_height="46dp" android:background="?attr/selectableItemBackgroundBorderless" android:minWidth="0dp" android:paddingHorizontal="14dp" android:text="@string/albumes" android:textAllCaps="false" android:textSize="15sp" />
+            <Button android:id="@+id/tabArtists" android:layout_width="wrap_content" android:layout_height="46dp" android:background="?attr/selectableItemBackgroundBorderless" android:minWidth="0dp" android:paddingHorizontal="14dp" android:text="@string/artistas" android:textAllCaps="false" android:textSize="15sp" />
+            <Button android:id="@+id/tabFolders" android:layout_width="wrap_content" android:layout_height="46dp" android:background="?attr/selectableItemBackgroundBorderless" android:minWidth="0dp" android:paddingHorizontal="14dp" android:text="@string/carpetas" android:textAllCaps="false" android:textSize="15sp" />
+            <Button android:id="@+id/tabPlaylists" android:layout_width="wrap_content" android:layout_height="46dp" android:background="?attr/selectableItemBackgroundBorderless" android:minWidth="0dp" android:paddingHorizontal="14dp" android:text="@string/listas" android:textAllCaps="false" android:textSize="15sp" />
         </LinearLayout>
     </HorizontalScrollView>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/divider" />
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -126,8 +129,7 @@
             android:id="@+id/recycler"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:paddingBottom="8dp" />
+            android:clipToPadding="false" />
 
         <TextView
             android:id="@+id/tvEmpty"
@@ -146,29 +148,73 @@
         android:id="@+id/btnNewPlaylist"
         android:layout_width="match_parent"
         android:layout_height="48dp"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginVertical="8dp"
+        android:background="?attr/selectableItemBackground"
         android:text="＋ Nueva lista"
         android:textAllCaps="false"
-        android:visibility="gone"
-        app:cornerRadius="24dp" />
+        android:textColor="@color/accent_default"
+        android:textSize="15sp"
+        android:visibility="gone" />
 
-    <!-- Mini reproductor -->
+    <!-- Acciones secundarias discretas -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnEq"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:minWidth="0dp"
+            android:text="@string/ecualizador"
+            android:textAllCaps="false"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnBackup"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:minWidth="0dp"
+            android:text="@string/respaldo"
+            android:textAllCaps="false"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnSettings"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:minWidth="0dp"
+            android:text="@string/ajustes"
+            android:textAllCaps="false"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- Mini reproductor simple pegado abajo -->
     <LinearLayout
         android:id="@+id/miniPlayer"
         android:layout_width="match_parent"
-        android:layout_height="72dp"
+        android:layout_height="64dp"
         android:background="@drawable/bg_mini_player"
-        android:elevation="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="14dp"
+        android:paddingStart="12dp"
+        android:paddingEnd="4dp"
         android:visibility="gone">
 
         <ImageView
             android:id="@+id/miniCover"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@drawable/bg_cover_round"
             android:clipToOutline="true"
             android:contentDescription="Carátula"
@@ -189,8 +235,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:textSize="15sp" />
 
             <TextView
                 android:id="@+id/miniArtist"
@@ -208,17 +253,17 @@
             android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/anterior"
+            android:padding="10dp"
             android:src="@drawable/ic_prev" />
 
         <ImageButton
             android:id="@+id/miniPlay"
             android:layout_width="52dp"
             android:layout_height="52dp"
-            android:background="@drawable/bg_play_circle"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/reproducir"
-            android:padding="13dp"
-            android:src="@drawable/ic_play"
-            android:tint="#FFFFFF" />
+            android:padding="10dp"
+            android:src="@drawable/ic_play" />
 
         <ImageButton
             android:id="@+id/miniNext"
@@ -226,6 +271,7 @@
             android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/siguiente"
+            android:padding="10dp"
             android:src="@drawable/ic_next" />
     </LinearLayout>
 </LinearLayout>
