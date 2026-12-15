@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MkMusic</string>
+    <string name="buscar">Buscar canción, artista o álbum…</string>
+    <string name="canciones">Canciones</string>
+    <string name="albumes">Álbumes</string>
+    <string name="artistas">Artistas</string>
+    <string name="carpetas">Carpetas</string>
+    <string name="listas">Listas</string>
+    <string name="sin_canciones">No se encontraron canciones.\nRevisa que tengas música guardada en el teléfono y que MkMusic tenga permiso para leerla.</string>
+    <string name="ordenar">Ordenar</string>
+    <string name="colas">Colas</string>
+    <string name="ajustes">Ajustes</string>
+    <string name="respaldo">Respaldo</string>
+    <string name="ecualizador">Ecualizador</string>
+    <string name="reproducir">Reproducir</string>
+    <string name="pausa">Pausa</string>
+    <string name="siguiente">Siguiente</string>
+    <string name="anterior">Anterior</string>
+    <string name="aleatorio">Aleatorio</string>
+    <string name="repetir">Repetir</string>
+    <string name="favorito">Favorito</string>
+    <string name="velocidad">Velocidad</string>
+    <string name="temporizador">Temporizador</string>
+    <string name="letra">Letra</string>
+    <string name="cola_actual">Cola actual</string>
+    <string name="compartir">Compartir</string>
+    <string name="detalles">Detalles</string>
+    <string name="artista_desconocido">Artista desconocido</string>
+    <string name="album_desconocido">Álbum desconocido</string>
+</resources>
